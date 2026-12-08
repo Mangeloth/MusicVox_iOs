@@ -32,6 +32,8 @@ final class PlayerEngine: NSObject {
     private var systemLastTime: TimeInterval = 0
     private var stallSince: CFTimeInterval?     // la canción ya llegó al final y nada arrancó
     private var prepareFailedIndex: Int?
+    private var silentSince: CFTimeInterval?     // dice que suena pero el audio no avanza
+    private var lastPosition: TimeInterval = -1
 
     // Motor propio
     private let engine = AVAudioEngine()
@@ -85,6 +87,7 @@ final class PlayerEngine: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(routeChanged(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(engineConfigChanged), name: .AVAudioEngineConfigurationChange, object: engine)
         NotificationCenter.default.addObserver(self, selector: #selector(applyAudioSettings), name: AudioSettings.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(loudnessMeasured), name: Loudness.measured, object: nil)
         setupRemoteCommands()
         let t = Timer(timeInterval: 0.05, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
         RunLoop.main.add(t, forMode: .common)
@@ -129,6 +132,8 @@ final class PlayerEngine: NSObject {
         for i in 0..<2 { gains[i].globalGain = gainFor(decks[i].track) }
         updateNowPlaying()
     }
+
+    @objc private func loudnessMeasured() { for i in 0..<2 { gains[i].globalGain = gainFor(decks[i].track) } }
 
     private func startEngineIfNeeded() {
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -366,6 +371,8 @@ final class PlayerEngine: NSObject {
         cancelPrepared()
         stopDeck(active)
         stallSince = nil
+        silentSince = nil
+        lastPosition = -1
         prepareFailedIndex = nil
         systemLastTime = 0
         if usingSystem { systemPlayer.stop(); usingSystem = false }
@@ -462,6 +469,25 @@ final class PlayerEngine: NSObject {
                 return
             }
         } else if decks[active].file != nil {
+            // Red de seguridad: si el motor o el deck se quedaron parados mientras el botón dice «sonando», se reanudan.
+            let pos = position(of: active)
+            let stuck = !isLoading && (!engine.isRunning || !nodes[active].isPlaying || abs(pos - lastPosition) < 0.0001) && duration - pos > 0.3
+            lastPosition = pos
+            if stuck {
+                if let since = silentSince {
+                    if now - since > 1.2 {
+                        silentSince = nil
+                        if let t = decks[active].track, let url = decks[active].file?.url {
+                            cancelPrepared()
+                            if !engine.isRunning { try? engine.start() }
+                            _ = load(t, url: url, into: active, from: pos)
+                            startEngineIfNeeded()
+                            nodes[active].volume = 1
+                            nodes[active].play()
+                        }
+                    }
+                } else { silentSince = now }
+            } else { silentSince = nil }
             let xf = AudioSettings.shared.crossfade
             let remaining = (duration - position(of: active)) / max(AudioSettings.shared.speed, 0.1)
             if preparedIndex == nil && !preparing && remaining <= xf + 3 && !sleepAtTrackEnd && prepareFailedIndex != nextIndex { prepareNext() }
@@ -657,7 +683,19 @@ enum Loudness {
         return memo[id]
     }
 
+    private static let work = DispatchQueue(label: "musicvox.loudness", qos: .utility)
+    static let measured = Notification.Name("MusicVoxLoudnessMeasured")
+
+    /// Mide en segundo plano; la reproducción no espera a la medición.
     static func analyzeIfNeeded(_ id: String, url: URL) {
+        if cached(id) != nil { return }
+        work.async {
+            measure(id, url: url)
+            DispatchQueue.main.async { NotificationCenter.default.post(name: measured, object: id) }
+        }
+    }
+
+    private static func measure(_ id: String, url: URL) {
         if cached(id) != nil { return }
         guard let file = try? AVAudioFile(forReading: url) else { return }
         let fmt = file.processingFormat

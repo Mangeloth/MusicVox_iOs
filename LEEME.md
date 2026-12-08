@@ -11,6 +11,10 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.6 — Botón de pausa sin sonido
+- **Arreglado:** al cambiar de canción, el botón mostraba «pausa» pero no sonaba nada. Ahora, si el motor de audio se queda parado mientras el botón dice que está sonando, se reanuda solo en el mismo punto en menos de un segundo y medio.
+- La medición de volumen («Volumen parejo») ya no frena el arranque de cada canción: se mide aparte y el ajuste se aplica en cuanto termina.
+
 ### 1.4.5 — Siguiente canción automática y portada interactiva
 - **Arreglado:** al terminar una canción ya entra sola la siguiente. Si la siguiente no alcanza a prepararse a tiempo, se arranca al terminar la actual; las canciones protegidas de iTunes también avanzan.
 - Reproductor vertical: **desliza la portada** a la izquierda o derecha para cambiar de canción, con las portadas vecinas entrando como carrusel.
