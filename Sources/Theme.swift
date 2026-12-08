@@ -18,7 +18,15 @@ final class Settings {
     }
 
     var dark: Bool { get { d.bool(forKey: "dark") } set { d.set(newValue, forKey: "dark"); notify() } }
-    var backgroundOn: Bool { get { d.bool(forKey: "bgOn") } set { d.set(newValue, forKey: "bgOn"); notify() } }
+    /// Fondo: nada, animación o la portada de la canción con desenfoque.
+    var backgroundMode: BackgroundMode {
+        get {
+            if let r = d.string(forKey: "bgMode"), let m = BackgroundMode(rawValue: r) { return m }
+            return d.bool(forKey: "bgOn") ? .animation : .none
+        }
+        set { d.set(newValue.rawValue, forKey: "bgMode"); d.set(newValue == .animation, forKey: "bgOn"); notify() }
+    }
+    var backgroundOn: Bool { backgroundMode == .animation }
     var reactive: Bool { get { d.bool(forKey: "react") } set { d.set(newValue, forKey: "react"); notify() } }
     var level: Double { get { d.double(forKey: "level") } set { d.set(newValue, forKey: "level"); notify() } }
     var lite: Bool { get { d.bool(forKey: "lite") } set { d.set(newValue, forKey: "lite"); notify() } }
@@ -64,4 +72,23 @@ struct Theme {
 enum Fonts {
     static func title(_ size: CGFloat) -> UIFont { UIFont.systemFont(ofSize: size, weight: .bold) }
     static func body(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont { UIFont.systemFont(ofSize: size, weight: weight) }
+}
+
+
+enum BackgroundMode: String, CaseIterable {
+    case none, animation, cover
+    var title: String {
+        switch self {
+        case .none: return "Nada"
+        case .animation: return "Animación"
+        case .cover: return "Portada"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .none: return "Solo el color del tema. Gasta menos batería."
+        case .animation: return "Luces en movimiento con la paleta y animación elegidas."
+        case .cover: return "La portada de la canción que suena, desenfocada y en movimiento lento."
+        }
+    }
 }

@@ -42,7 +42,7 @@ final class AppearanceViewController: BaseViewController {
             rows.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: 4),
             rows.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -4)
         ])
-        rows.addArrangedSubview(switchRow("Fondo animado", "Apágalo para ahorrar batería; queda fijo con la paleta elegida.", s.backgroundOn) { Settings.shared.backgroundOn = $0 })
+        rows.addArrangedSubview(backgroundRow())
         rows.addArrangedSubview(switchRow("Reactivo a la música", "El fondo sigue los golpes de la canción. Sin música, muestra un ritmo de ejemplo.", s.reactive) { Settings.shared.reactive = $0 })
         rows.addArrangedSubview(switchRow("Modo ligero", "Menos cuadros por segundo y cristal sin desenfoque. Recomendado en iPhone 6 y iPad mini 2.", s.lite) { Settings.shared.lite = $0 })
         stack.addArrangedSubview(card)
@@ -100,16 +100,50 @@ final class AppearanceViewController: BaseViewController {
         levelPills.forEach { $0.0.isOn = abs($0.1 - s.level) < 0.01 }
         palettePills.forEach { $0.0.isOn = $0.1 == s.palette }
         animationPills.forEach { $0.0.isOn = $0.1 == s.animation }
-        switches[0].isOn = s.backgroundOn
-        switches[1].isOn = s.reactive
-        switches[1].isEnabled = s.backgroundOn
-        switches[2].isOn = s.lite
+        modeButton.setTitle("\(s.backgroundMode.title) ▾", for: .normal)
+        modeSubtitle.text = s.backgroundMode.detail
+        switches[0].isOn = s.reactive
+        switches[0].isEnabled = s.backgroundMode != .none
+        switches[1].isOn = s.lite
     }
 
     private func section(_ text: String) -> UILabel {
         let l = makeSection(text)
         sectionLabels.append(l)
         return l
+    }
+
+    private let modeButton = PillButton(title: "Animación ▾", height: 34)
+    private let modeSubtitle = UILabel()
+
+    /// «Fondo» con menú desplegable: Nada / Animación / Portada.
+    private func backgroundRow() -> UIView {
+        let t = UILabel()
+        t.text = "Fondo"; t.font = Fonts.body(16, .semibold)
+        modeSubtitle.font = Fonts.body(12); modeSubtitle.numberOfLines = 0
+        rowTitles.append(t); rowSubtitles.append(modeSubtitle)
+        let texts = UIStackView(arrangedSubviews: [t, modeSubtitle])
+        texts.axis = .vertical; texts.spacing = 2
+        modeButton.setContentHuggingPriority(.required, for: .horizontal)
+        modeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        modeButton.addAction { [weak self] in self?.chooseBackground() }
+        let row = UIStackView(arrangedSubviews: [texts, modeButton])
+        row.axis = .horizontal; row.spacing = 12; row.alignment = .center
+        row.isLayoutMarginsRelativeArrangement = true
+        row.layoutMargins = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+        return row
+    }
+
+    private func chooseBackground() {
+        let current = Settings.shared.backgroundMode
+        let a = UIAlertController(title: "Fondo", message: nil, preferredStyle: .actionSheet)
+        for m in BackgroundMode.allCases {
+            a.addAction(UIAlertAction(title: (m == current ? "✓ " : "") + m.title, style: .default) { _ in Settings.shared.backgroundMode = m })
+        }
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+        a.popoverPresentationController?.sourceView = modeButton
+        a.popoverPresentationController?.sourceRect = modeButton.bounds
+        present(a, animated: true)
     }
 
     private func switchRow(_ title: String, _ subtitle: String, _ value: Bool, _ onChange: @escaping (Bool) -> Void) -> UIView {

@@ -11,6 +11,13 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.7 — Fondo: Nada, Animación o Portada
+- Ajustes › Apariencia: el interruptor «Fondo animado» ahora es un menú **Fondo** con tres opciones:
+  - **Nada:** solo el color del tema.
+  - **Animación:** las luces de siempre.
+  - **Portada:** la carátula de la canción que suena, desenfocada, con un movimiento lento. Cambia con un fundido en cada canción.
+- Con «Reactivo a la música» activado, la portada late con los graves. En modo ligero se queda quieta, para ahorrar batería.
+
 ### 1.4.6 — Botón de pausa sin sonido
 - **Arreglado:** al cambiar de canción, el botón mostraba «pausa» pero no sonaba nada. Ahora, si el motor de audio se queda parado mientras el botón dice que está sonando, se reanuda solo en el mismo punto en menos de un segundo y medio.
 - La medición de volumen («Volumen parejo») ya no frena el arranque de cada canción: se mide aparte y el ajuste se aplica en cuanto termina.

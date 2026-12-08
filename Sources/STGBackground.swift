@@ -67,6 +67,8 @@ final class STGBackgroundView: UIView {
     private var pool: [CAGradientLayer] = []
     private let veil = CAGradientLayer()
     private let canvas = CALayer()
+    private let cover = CALayer()           // portada desenfocada (modo Portada)
+    private var coverTrackId: String?
     private var link: CADisplayLink?
     private let startTime = CACurrentMediaTime()
 
@@ -77,9 +79,13 @@ final class STGBackgroundView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         clipsToBounds = true
+        cover.contentsGravity = .resizeAspectFill
+        cover.masksToBounds = true
+        layer.addSublayer(cover)
         layer.addSublayer(canvas)
         layer.addSublayer(veil)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: Settings.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(trackChanged), name: PlayerEngine.changed, object: nil)
         settingsChanged()
     }
 
@@ -105,6 +111,9 @@ final class STGBackgroundView: UIView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         canvas.frame = bounds
         veil.frame = bounds
+        // Un poco más grande que la pantalla para que el movimiento no deje orillas.
+        cover.bounds = bounds.insetBy(dx: -bounds.width * 0.12, dy: -bounds.height * 0.12)
+        cover.position = CGPoint(x: bounds.midX, y: bounds.midY)
         CATransaction.commit()
         renderFrame()
     }
@@ -116,10 +125,20 @@ final class STGBackgroundView: UIView {
         veil.colors = [b.withAlphaComponent(theme.dark ? 0.35 : 0.5).cgColor,
                        b.withAlphaComponent(theme.dark ? 0.10 : 0.2).cgColor,
                        b.withAlphaComponent(theme.dark ? 0.50 : 0.6).cgColor]
+        let mode = s.backgroundMode
+        if mode == .cover {
+            veil.colors = [b.withAlphaComponent(theme.dark ? 0.55 : 0.6).cgColor,
+                           b.withAlphaComponent(theme.dark ? 0.35 : 0.45).cgColor,
+                           b.withAlphaComponent(theme.dark ? 0.75 : 0.75).cgColor]
+        }
         veil.locations = [0, 0.45, 1]
+        canvas.isHidden = mode != .animation
+        cover.isHidden = mode != .cover
+        if mode == .cover { trackChanged() }
         let hide = window != nil && embedded
         isHidden = hide
-        let animate = s.backgroundOn && window != nil && !hide
+        let moving = mode == .animation || (mode == .cover && (s.reactive || !s.lite))
+        let animate = moving && window != nil && !hide
         if animate && link == nil {
             let l = CADisplayLink(target: self, selector: #selector(tick))
             l.add(to: .main, forMode: .common)
@@ -133,6 +152,46 @@ final class STGBackgroundView: UIView {
 
     @objc private func tick() { renderFrame() }
 
+    /// Carga la portada de la canción actual, la reduce y la desenfoca (barato también en iPhone 6).
+    @objc private func trackChanged() {
+        guard Settings.shared.backgroundMode == .cover else { return }
+        let t = PlayerEngine.shared.current
+        guard t?.id != coverTrackId || cover.contents == nil else { return }
+        coverTrackId = t?.id
+        guard let track = t else { setCover(nil); return }
+        ArtworkCache.shared.image(for: track, size: 300) { [weak self] img in
+            guard let self = self, self.coverTrackId == track.id else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let blurred = img.flatMap { STGBackgroundView.blur($0) }
+                DispatchQueue.main.async { if self.coverTrackId == track.id { self.setCover(blurred) } }
+            }
+        }
+    }
+
+    private func setCover(_ img: CGImage?) {
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.8
+        cover.add(fade, forKey: "fade")
+        cover.contents = img
+        // Sin portada, el fondo queda con el color del tema.
+    }
+
+    private static let blurContext = CIContext(options: [.workingColorSpace: NSNull()])
+
+    static func blur(_ img: UIImage) -> CGImage? {
+        let side: CGFloat = 96
+        let r = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
+        let small = r.image { _ in img.draw(in: CGRect(x: 0, y: 0, width: side, height: side)) }
+        guard let ci = CIImage(image: small) else { return nil }
+        let clamped = ci.clampedToExtent()
+        guard let f = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputImageKey: clamped, kCIInputRadiusKey: 7]),
+              let out = f.outputImage?.cropped(to: ci.extent) else { return nil }
+        // Se aviva un poco el color para que no se vea lavado.
+        let vivid = out.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.35])
+        return blurContext.createCGImage(vivid, from: ci.extent)
+    }
+
     /// Golpe simulado a 120 BPM (vista previa del modo reactivo).
     static func simulatedBeat(_ t: Double) -> Double {
         exp(-(t.truncatingRemainder(dividingBy: 500) / 500) * 5) * (0.7 + 0.3 * abs(sin(t / 2000)))
@@ -141,6 +200,8 @@ final class STGBackgroundView: UIView {
     private func renderFrame() {
         guard bounds.width > 0 else { return }
         let s = Settings.shared, theme = Theme.current
+        if s.backgroundMode == .cover { renderCover(); return }
+        if s.backgroundMode == .none { return }
         let on = s.backgroundOn
         let t = on ? (CACurrentMediaTime() - startTime) * 1000 : 4200
         let react = s.reactive && on
@@ -165,6 +226,23 @@ final class STGBackgroundView: UIView {
             g.isHidden = false
             apply(sprites[i], to: g, palette: s.palette, strength: strength)
         }
+        CATransaction.commit()
+    }
+
+    /// Portada: deriva lenta y, si está activado «Reactivo», late con los graves.
+    private func renderCover() {
+        let s = Settings.shared
+        let t = (CACurrentMediaTime() - startTime)
+        var e: CGFloat = 0
+        if s.reactive, let v = PlayerEngine.shared.visualEnergy { e = CGFloat(v) }
+        let drift = s.lite ? 0 : CGFloat(1)
+        let dx = sin(t / 11) * bounds.width * 0.05 * drift
+        let dy = cos(t / 13) * bounds.height * 0.04 * drift
+        let scale = 1 + 0.05 * e
+        let rot = sin(t / 17) * 0.03 * drift
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        cover.setAffineTransform(CGAffineTransform(translationX: dx, y: dy).rotated(by: rot).scaledBy(x: scale, y: scale))
+        cover.opacity = Float(min(1, 0.75 + 0.25 * e))
         CATransaction.commit()
     }
 
