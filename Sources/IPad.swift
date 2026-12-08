@@ -243,17 +243,17 @@ final class NowPlayingPanel: GlassView, UITableViewDataSource, UITableViewDelega
         nextButton.addAction { PlayerEngine.shared.next() }
         shuffleButton.addAction { PlayerEngine.shared.toggleShuffle() }
         repeatButton.addAction { PlayerEngine.shared.cycleRepeat() }
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PlayerEngine.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPanel), name: PlayerEngine.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(progress), name: PlayerEngine.progress, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: Settings.changed, object: nil)
-        refresh()
+        NotificationCenter.default.addObserver(self, selector: #selector(reloadPanel), name: Settings.changed, object: nil)
+        reloadPanel()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
     private var openButton: UIButton?
 
     @objc private func expand() { if PlayerEngine.shared.current != nil { onExpand?() } }
 
-    @objc func refresh() {
+    @objc func reloadPanel() {
         let p = PlayerEngine.shared, theme = Theme.current
         let t = p.current
         for v in [art, title, subtitle, slider, elapsed, remaining, playButton, prevButton, nextButton, shuffleButton, repeatButton, upNext, table] as [UIView] { v.isHidden = t == nil }
@@ -509,7 +509,7 @@ final class IPadNowPlayingViewController: UIViewController {
     private let eqCard = GlassView(cornerRadius: 20)
     private let eqGraph = EQGraphView()
     private let eqTitle = UILabel(), eqPreset = UILabel()
-    private var tab: Tab = .lyrics
+    private var currentTab: Tab = .lyrics
     private var scrubbing = false
 
     override var preferredStatusBarStyle: UIStatusBarStyle { Theme.current.statusBar }
@@ -620,8 +620,8 @@ final class IPadNowPlayingViewController: UIViewController {
         moreButton.frame = CGRect(x: rx + rw - 44, y: top - 6, width: 44, height: 34)
         routeHolder.frame = CGRect(x: moreButton.frame.minX - 58, y: top - 6, width: 50, height: 34)
         let eqH: CGFloat = 132
-        eqCard.isHidden = tab == .eq
-        let cardBottom = tab == .eq ? bottom : bottom - eqH - 14
+        eqCard.isHidden = currentTab == .eq
+        let cardBottom = currentTab == .eq ? bottom : bottom - eqH - 14
         card.frame = CGRect(x: rx, y: top + 42, width: rw, height: cardBottom - top - 42)
         cardContent.frame = card.bounds
         lyrics.frame = cardContent.bounds.insetBy(dx: 12, dy: 12)
@@ -634,7 +634,7 @@ final class IPadNowPlayingViewController: UIViewController {
     }
 
     private func select(_ t: Tab) {
-        tab = t
+        currentTab = t
         for (i, b) in tabs.enumerated() { b.isOn = i == t.rawValue }
         child?.willMove(toParent: nil); child?.view.removeFromSuperview(); child?.removeFromParent(); child = nil
         lyrics.isHidden = t != .lyrics
@@ -687,7 +687,7 @@ final class IPadNowPlayingViewController: UIViewController {
         let origin = t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
         source.text = "\(p.index + 1) DE \(p.queue.count) · \(origin)"
         art.load(t, size: 840, fallback: t.album)
-        if tab == .lyrics { lyrics.show(t) }
+        if currentTab == .lyrics { lyrics.show(t) }
         progress()
         view.setNeedsLayout()
     }
@@ -697,7 +697,7 @@ final class IPadNowPlayingViewController: UIViewController {
         let p = PlayerEngine.shared
         slider.maximumValue = Float(max(p.duration, 1))
         slider.value = Float(p.currentTime)
-        if tab == .lyrics { lyrics.update(time: p.currentTime) }
+        if currentTab == .lyrics { lyrics.update(time: p.currentTime) }
         elapsed.text = formatTime(p.currentTime)
         remaining.text = "-" + formatTime(max(p.duration - p.currentTime, 0))
     }
