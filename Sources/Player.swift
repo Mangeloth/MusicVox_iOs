@@ -63,6 +63,11 @@ final class PlayerEngine: NSObject {
 
     /// Energía de la música (0…1) para los fondos reactivos. nil si no hay audio del motor propio sonando.
     var visualEnergy: Double? { (isPlaying && !usingSystem) ? energyValue : nil }
+    /// Energía de agudos (platillos, voces brillantes), 0…1. nil si no hay audio del motor propio.
+    var visualTreble: Double? { (isPlaying && !usingSystem) ? trebleValue : nil }
+    private var trebleValue: Double = 0
+    private var treblePeak: Float = 0.01
+    private var lastSample: Float = 0
     private var energyValue: Double = 0
     private var energyPeak: Float = 0.02
     private var lowpass: Float = 0
@@ -145,12 +150,23 @@ final class PlayerEngine: NSObject {
         guard let data = buffer.floatChannelData?[0] else { return }
         let n = Int(buffer.frameLength)
         guard n > 0 else { return }
-        var lp = lowpass, sum: Float = 0
+        var lp = lowpass, sum: Float = 0, hsum: Float = 0, prev = lastSample
         for i in 0..<n {
-            lp += 0.04 * (data[i] - lp)
+            let x = data[i]
+            lp += 0.04 * (x - lp)
             sum += lp * lp
+            // Diferencia entre muestras: deja pasar sobre todo los agudos.
+            let h = x - prev
+            hsum += h * h
+            prev = x
         }
         lowpass = lp
+        lastSample = prev
+        let hrms = sqrt(hsum / Float(n))
+        treblePeak = max(treblePeak * 0.996, hrms, 0.005)
+        let ht = Double(min(hrms / treblePeak, 1))
+        // Los destellos suben al instante y se apagan rápido.
+        trebleValue = ht > trebleValue ? ht : trebleValue + (ht - trebleValue) * 0.35
         let rms = sqrt(sum / Float(n))
         energyPeak = max(energyPeak * 0.997, rms, 0.02)
         let target = Double(min(rms / energyPeak, 1))

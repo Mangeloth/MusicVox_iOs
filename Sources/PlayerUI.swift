@@ -520,6 +520,10 @@ final class NowPlayingViewController: UIViewController {
         a.addAction(UIAlertAction(title: "Datos y carátula del álbum", style: .default) { [weak self] _ in
             self?.presentInNav(AlbumMetadataViewController(tracks: albumTracks))
         })
+        a.addAction(UIAlertAction(title: "Agregar a una lista…", style: .default) { [weak self] _ in
+            guard let s = self else { return }
+            PlaylistPicker.present([t], from: s, anchor: s.moreButton)
+        })
         a.addAction(UIAlertAction(title: "Tocar el álbum completo", style: .default) { _ in
             if let i = albumTracks.firstIndex(where: { $0.id == t.id }) { PlayerEngine.shared.play(albumTracks, startAt: i) }
         })

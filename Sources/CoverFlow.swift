@@ -627,12 +627,18 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
                 return al
             }
         case .lists:
-            albums = PlaylistStore.shared.smart.map { p in
+            let mine = PlaylistStore.shared.manual.map { p -> Album in
+                let t = p.tracks
+                let al = Album(key: "mylist:" + p.id, title: p.name, artist: "Mi lista · \(t.count) canciones")
+                al.tracks = t
+                return al
+            }
+            albums = (mine + PlaylistStore.shared.smart.map { p in
                 let t = p.tracks(from: lib.tracks)
                 let al = Album(key: "list:" + p.name, title: p.name, artist: "Lista · \(t.count) canciones")
                 al.tracks = t
                 return al
-            }.filter { !$0.tracks.isEmpty }
+            }).filter { !$0.tracks.isEmpty }
         case .recent:
             let newest: (Album) -> Date = { $0.tracks.map { $0.dateAdded }.max() ?? .distantPast }
             albums = Array(lib.albums.sorted { newest($0) > newest($1) }.prefix(150))

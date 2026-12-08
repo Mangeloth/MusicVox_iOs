@@ -13,7 +13,7 @@ final class Settings {
     private init() {
         d.register(defaults: [
             "dark": true, "bgOn": true, "react": false, "level": 0.7,
-            "palette": "SUNSET", "animation": "AURORA", "lite": Settings.isLowEndDevice
+            "palette": "SUNSET", "coverColors": false, "animation": "AURORA", "lite": Settings.isLowEndDevice
         ])
     }
 
@@ -27,6 +27,8 @@ final class Settings {
         set { d.set(newValue.rawValue, forKey: "bgMode"); d.set(newValue == .animation, forKey: "bgOn"); notify() }
     }
     var backgroundOn: Bool { backgroundMode == .animation }
+    /// El fondo animado toma los colores de la carátula que suena en lugar de la paleta.
+    var coverColors: Bool { get { d.bool(forKey: "coverColors") } set { d.set(newValue, forKey: "coverColors"); notify() } }
     var reactive: Bool { get { d.bool(forKey: "react") } set { d.set(newValue, forKey: "react"); notify() } }
     var level: Double { get { d.double(forKey: "level") } set { d.set(newValue, forKey: "level"); notify() } }
     var lite: Bool { get { d.bool(forKey: "lite") } set { d.set(newValue, forKey: "lite"); notify() } }

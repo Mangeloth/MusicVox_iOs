@@ -17,12 +17,14 @@ enum STGPalette: String, CaseIterable {
     }
 
     /// Color de la paleta para un valor entre 0 y 1.
-    func color(_ value: CGFloat, alpha: CGFloat = 1) -> UIColor {
+    func color(_ value: CGFloat, alpha: CGFloat = 1) -> UIColor { STGPalette.mix(stops, value, alpha: alpha) }
+
+    static func mix(_ stops: [[CGFloat]], _ value: CGFloat, alpha: CGFloat = 1) -> UIColor {
         let x = min(max(value, 0), 1) * 3
         let i = min(2, Int(x)), f = x - CGFloat(i)
         let a = stops[i], b = stops[i + 1]
-        func mix(_ k: Int) -> CGFloat { (a[k] + (b[k] - a[k]) * f) / 255 }
-        return UIColor(red: mix(0), green: mix(1), blue: mix(2), alpha: alpha)
+        func m(_ k: Int) -> CGFloat { (a[k] + (b[k] - a[k]) * f) / 255 }
+        return UIColor(red: m(0), green: m(1), blue: m(2), alpha: alpha)
     }
 }
 
@@ -212,7 +214,30 @@ final class STGBackgroundView: UIView {
             else if p.current != nil && !p.isPlaying { e = 0 }
             else { e = CGFloat(STGBackgroundView.simulatedBeat(t)) }
         }
-        let sprites = STGBackgroundView.sprites(s.animation, t: t, e: e, react: react, lite: s.lite, size: bounds.size)
+        var sprites = STGBackgroundView.sprites(s.animation, t: t, e: e, react: react, lite: s.lite, size: bounds.size)
+        // Agudos: los puntos crecen y aparecen destellos chicos que se apagan rápido (platillos).
+        if react {
+            var tr: CGFloat = 0
+            let p = PlayerEngine.shared
+            if let v = p.visualTreble { tr = CGFloat(v) }
+            else if !(p.current != nil && !p.isPlaying) { tr = CGFloat(STGBackgroundView.simulatedBeat(t + 250)) * 0.8 }
+            for k in sprites.indices where sprites[k].kind == .dot {
+                sprites[k].size.width *= 1 + 0.7 * tr
+                sprites[k].size.height *= 1 + 0.7 * tr
+                sprites[k].opacity *= 0.55 + 0.7 * tr
+            }
+            let W = bounds.width, H = bounds.height
+            let slot = floor(t / 180)          // los destellos cambian de lugar cada 180 ms
+            func rnd(_ n: Double) -> CGFloat { let x = sin(n * 91.345 + 7.13) * 43758.5453; return CGFloat(x - floor(x)) }
+            for k in 0..<(s.lite ? 4 : 9) {
+                let seed = slot * 13 + Double(k) * 7.7
+                let sz = (0.025 + 0.035 * rnd(seed + 3)) * min(W, H) * (0.6 + 0.8 * tr)
+                sprites.append(Sprite(kind: .dot, center: CGPoint(x: rnd(seed) * W, y: rnd(seed + 1) * H),
+                                      size: CGSize(width: sz, height: sz), tone: 0.85 + 0.15 * rnd(seed + 2), alpha: 1,
+                                      opacity: pow(tr, 1.6) * (0.5 + 0.5 * rnd(seed + 5))))
+            }
+        }
+        let stops = s.coverColors ? CoverTint.shared.stops(fallback: s.palette.stops) : s.palette.stops
         let strength = CGFloat(s.level) * (theme.dark ? 1 : 0.7)
 
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -224,7 +249,7 @@ final class STGBackgroundView: UIView {
         for (i, g) in pool.enumerated() {
             guard i < sprites.count else { g.isHidden = true; continue }
             g.isHidden = false
-            apply(sprites[i], to: g, palette: s.palette, strength: strength)
+            apply(sprites[i], to: g, stops: stops, strength: strength)
         }
         CATransaction.commit()
     }
@@ -246,9 +271,9 @@ final class STGBackgroundView: UIView {
         CATransaction.commit()
     }
 
-    private func apply(_ sp: Sprite, to g: CAGradientLayer, palette: STGPalette, strength: CGFloat) {
-        let c = palette.color(sp.tone, alpha: sp.alpha)
-        let clear = palette.color(sp.tone, alpha: 0)
+    private func apply(_ sp: Sprite, to g: CAGradientLayer, stops: [[CGFloat]], strength: CGFloat) {
+        let c = STGPalette.mix(stops, sp.tone, alpha: sp.alpha)
+        let clear = STGPalette.mix(stops, sp.tone, alpha: 0)
         g.transform = CATransform3DIdentity
         g.anchorPoint = sp.kind == .ray ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 0.5, y: 0.5)
         g.bounds = CGRect(origin: .zero, size: sp.size)
@@ -269,7 +294,7 @@ final class STGBackgroundView: UIView {
             g.startPoint = CGPoint(x: 0.5, y: 0.5); g.endPoint = CGPoint(x: 1, y: 1)
         case .band:
             g.type = .radial
-            g.colors = [palette.color(0.95, alpha: 0.9).cgColor, c.cgColor, clear.cgColor]
+            g.colors = [STGPalette.mix(stops, 0.95, alpha: 0.9).cgColor, c.cgColor, clear.cgColor]
             g.locations = [0, 0.45, 1]
             g.startPoint = CGPoint(x: 0.5, y: 0.55); g.endPoint = CGPoint(x: 1, y: 1)
         case .ring:
@@ -280,12 +305,12 @@ final class STGBackgroundView: UIView {
             g.cornerRadius = sp.size.width / 2
         case .plane:
             g.type = .axial
-            g.colors = [clear.cgColor, palette.color(sp.tone2, alpha: sp.alpha).cgColor]
+            g.colors = [clear.cgColor, STGPalette.mix(stops, sp.tone2, alpha: sp.alpha).cgColor]
             g.startPoint = CGPoint(x: 0, y: 0); g.endPoint = CGPoint(x: 1, y: 1)
             g.cornerRadius = sp.size.width * 0.16
         case .ray:
             g.type = .axial
-            g.colors = [palette.color(0.95).cgColor, palette.color(0.5, alpha: 0.2).cgColor]
+            g.colors = [STGPalette.mix(stops, 0.95).cgColor, STGPalette.mix(stops, 0.5, alpha: 0.2).cgColor]
             g.startPoint = CGPoint(x: 0.5, y: 0); g.endPoint = CGPoint(x: 0.5, y: 1)
             g.cornerRadius = sp.size.width / 2
         }
@@ -391,3 +416,85 @@ final class STGBackgroundView: UIView {
 
 /// Contenedor cuyas pantallas internas no dibujan fondo propio (iPad).
 class EmbeddedContentView: UIView {}
+
+
+/// Colores sacados de la carátula que suena, con un cambio suave entre canciones.
+final class CoverTint {
+    static let shared = CoverTint()
+    private var from: [[CGFloat]]?
+    private var to: [[CGFloat]]?
+    private var changedAt: CFTimeInterval = 0
+    private var trackId: String?
+
+    private init() {
+        NotificationCenter.default.addObserver(self, selector: #selector(update), name: PlayerEngine.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(update), name: Settings.changed, object: nil)
+    }
+
+    func stops(fallback: [[CGFloat]]) -> [[CGFloat]] {
+        if trackId == nil { update() }
+        guard let target = to else { return fallback }
+        let k = CGFloat(min(max((CACurrentMediaTime() - changedAt) / 1.5, 0), 1))
+        let a = from ?? fallback
+        let ease = k * k * (3 - 2 * k)
+        return (0..<4).map { i in (0..<3).map { c in a[i][c] + (target[i][c] - a[i][c]) * ease } }
+    }
+
+    @objc private func update() {
+        guard Settings.shared.coverColors, let t = PlayerEngine.shared.current else { return }
+        guard t.id != trackId else { return }
+        trackId = t.id
+        ArtworkCache.shared.image(for: t, size: 300) { [weak self] img in
+            guard let self = self, self.trackId == t.id else { return }
+            let new = img.flatMap { CoverTint.extract($0) }
+            // Se parte del color que se ve ahora mismo, para que el cambio no salte.
+            self.from = self.to == nil ? nil : self.stops(fallback: Settings.shared.palette.stops)
+            self.to = new
+            self.changedAt = CACurrentMediaTime()
+        }
+    }
+
+    /// Dos colores dominantes (por tono, pesando lo saturado y brillante) convertidos en 4 escalones de paleta.
+    static func extract(_ img: UIImage) -> [[CGFloat]]? {
+        let side = 16
+        var px = [UInt8](repeating: 0, count: side * side * 4)
+        guard let cg = img.cgImage, let ctx = CGContext(data: &px, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var buckets = [(w: CGFloat, r: CGFloat, g: CGFloat, b: CGFloat)](repeating: (0, 0, 0, 0), count: 12)
+        var grayWeight: CGFloat = 0
+        for i in 0..<(side * side) {
+            let r = CGFloat(px[i * 4]) / 255, g = CGFloat(px[i * 4 + 1]) / 255, b = CGFloat(px[i * 4 + 2]) / 255
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            UIColor(red: r, green: g, blue: b, alpha: 1).getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            let w = s * s * v
+            if s < 0.18 { grayWeight += v; continue }
+            let k = min(11, Int(h * 12))
+            buckets[k].w += w; buckets[k].r += r * w; buckets[k].g += g * w; buckets[k].b += b * w
+        }
+        let ranked = buckets.enumerated().filter { $0.element.w > 0 }.sorted { $0.element.w > $1.element.w }
+        func col(_ x: (w: CGFloat, r: CGFloat, g: CGFloat, b: CGFloat)) -> UIColor { UIColor(red: x.r / x.w, green: x.g / x.w, blue: x.b / x.w, alpha: 1) }
+        guard let first = ranked.first, first.element.w > 0.4 else {
+            // Portada casi sin color: luces blancas y grises, como la paleta STAGE.
+            return grayWeight > 0 ? STGPalette.stage.stops : nil
+        }
+        // Segundo color: el siguiente con tono lo bastante distinto; si no hay, una variante del primero.
+        let second = ranked.dropFirst().first { abs($0.offset - first.offset) >= 2 && abs($0.offset - first.offset) <= 10 }
+        let c1 = col(first.element)
+        let c2 = second.map { col($0.element) } ?? {
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            c1.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            return UIColor(hue: (h + 0.08).truncatingRemainder(dividingBy: 1), saturation: s, brightness: min(1, v * 1.2), alpha: 1)
+        }()
+        func tuned(_ c: UIColor, sat: CGFloat, bri: CGFloat) -> [CGFloat] {
+            var h: CGFloat = 0, s: CGFloat = 0, v: CGFloat = 0, a: CGFloat = 0
+            c.getHue(&h, saturation: &s, brightness: &v, alpha: &a)
+            let o = UIColor(hue: h, saturation: min(1, s * sat), brightness: min(1, bri), alpha: 1)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0
+            o.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r * 255, g * 255, b * 255]
+        }
+        return [tuned(c1, sat: 1.2, bri: 0.25), tuned(c1, sat: 1.25, bri: 0.85), tuned(c2, sat: 1.2, bri: 1), tuned(c2, sat: 0.55, bri: 1)]
+    }
+}

@@ -135,7 +135,12 @@ class ListScreen: UIViewController {
             PlayerEngine.shared.enqueue(tracks); self?.toast("Agregada a la cola"); done(true)
         }
         later.backgroundColor = UIColor(hex: 0x6B5BFF)
-        let c = UISwipeActionsConfiguration(actions: [next, later])
+        let list = UIContextualAction(style: .normal, title: "Lista") { [weak self] _, _, done in
+            if let s = self { PlaylistPicker.present(tracks, from: s, anchor: nil) }
+            done(true)
+        }
+        list.backgroundColor = UIColor(hex: 0x2E2E36)
+        let c = UISwipeActionsConfiguration(actions: [next, later, list])
         c.performsFirstActionWithFullSwipe = true
         return c
     }

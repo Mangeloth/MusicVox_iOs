@@ -43,7 +43,8 @@ final class AppearanceViewController: BaseViewController {
             rows.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -4)
         ])
         rows.addArrangedSubview(backgroundRow())
-        rows.addArrangedSubview(switchRow("Reactivo a la música", "El fondo sigue los golpes de la canción. Sin música, muestra un ritmo de ejemplo.", s.reactive) { Settings.shared.reactive = $0 })
+        rows.addArrangedSubview(switchRow("Reactivo a la música", "Los graves mueven las luces grandes y los agudos encienden destellos chicos. Sin música, muestra un ritmo de ejemplo.", s.reactive) { Settings.shared.reactive = $0 })
+        rows.addArrangedSubview(switchRow("Colores de la portada", "La animación toma los colores de la carátula que suena, en lugar de la paleta.", s.coverColors) { Settings.shared.coverColors = $0 })
         rows.addArrangedSubview(switchRow("Modo ligero", "Menos cuadros por segundo y cristal sin desenfoque. Recomendado en iPhone 6 y iPad mini 2.", s.lite) { Settings.shared.lite = $0 })
         stack.addArrangedSubview(card)
 
@@ -104,7 +105,9 @@ final class AppearanceViewController: BaseViewController {
         modeSubtitle.text = s.backgroundMode.detail
         switches[0].isOn = s.reactive
         switches[0].isEnabled = s.backgroundMode != .none
-        switches[1].isOn = s.lite
+        switches[1].isOn = s.coverColors
+        switches[1].isEnabled = s.backgroundMode == .animation
+        switches[2].isOn = s.lite
     }
 
     private func section(_ text: String) -> UILabel {

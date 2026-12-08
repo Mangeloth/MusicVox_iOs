@@ -11,6 +11,18 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.8 — Listas propias y fondo con colores de la portada
+- **Listas normales, hechas a mano:**
+  - Crear: Listas › «+ Nueva» › Lista normal.
+  - Cada lista tiene su propia portada: una foto tuya (recorte cuadrado) o, si no eliges ninguna, un mosaico con las carátulas de sus primeros 4 álbumes.
+  - Toca la portada o el nombre para cambiarlos.
+  - «+ Agregar» abre la biblioteca con buscador para elegir varias canciones a la vez.
+  - En «Editar» puedes reordenar canciones arrastrándolas, quitarlas o borrar la lista.
+- **Agregar a una lista** desde cualquier lugar: desliza una canción a la izquierda › «Lista», o en Reproduciendo › ⋯ › «Agregar a una lista…».
+- Las listas propias también aparecen en la barra lateral del iPad y en el carrusel.
+- **Fondo, colores de la portada:** opción nueva en Apariencia. La animación toma los dos colores principales de la carátula que suena y cambia suave en cada canción.
+- **Fondo, graves y agudos por separado:** con «Reactivo» activado, los graves mueven las luces grandes y los agudos (platillos, voces brillantes) encienden destellos chicos.
+
 ### 1.4.7 — Fondo: Nada, Animación o Portada
 - Ajustes › Apariencia: el interruptor «Fondo animado» ahora es un menú **Fondo** con tres opciones:
   - **Nada:** solo el color del tema.

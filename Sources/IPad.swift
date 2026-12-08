@@ -36,7 +36,7 @@ enum SidebarIcons {
             p.move(to: CGPoint(x: 15, y: 20)); p.addLine(to: CGPoint(x: 15, y: 10))
             p.move(to: CGPoint(x: 20, y: 20)); p.addLine(to: CGPoint(x: 20, y: 15)) }
         case .settings: return Icons.settings
-        case .list: return nil
+        case .list, .manual: return nil
         }
     }
 }
@@ -94,7 +94,7 @@ final class SidebarButton: UIControl {
 }
 
 final class SidebarView: GlassView {
-    enum Item: Equatable { case home, songs, albums, artists, folders, list(Int), allLists, carousel, stats, settings }
+    enum Item: Equatable { case home, songs, albums, artists, folders, list(Int), manual(String), allLists, carousel, stats, settings }
     var onSelect: ((Item) -> Void)?
     var onSearch: (() -> Void)?
     private let logo = UILabel()
@@ -176,13 +176,18 @@ final class SidebarView: GlassView {
     @objc private func reloadLists() {
         buttons.removeAll { b in
             if case .list = b.1 { return true }
+            if case .manual = b.1 { return true }
             if b.1 == .allLists { return true }
             return false
         }
         listsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let palette: [UIColor] = [UIColor(hex: 0xFF5AA0), UIColor(hex: 0x00E0C0), UIColor(hex: 0xFFD23F), UIColor(hex: 0x6B5BFF), UIColor(hex: 0xC8FF00), UIColor(hex: 0xFF7A1F)]
-        for (i, p) in PlaylistStore.shared.smart.prefix(8).enumerated() {
-            listsStack.addArrangedSubview(button(p.name, .list(i), color: palette[i % palette.count], small: true))
+        let mine = PlaylistStore.shared.manual.prefix(6)
+        for (i, p) in mine.enumerated() {
+            listsStack.addArrangedSubview(button(p.name, .manual(p.id), color: palette[i % palette.count], small: true))
+        }
+        for (i, p) in PlaylistStore.shared.smart.prefix(max(8 - mine.count, 3)).enumerated() {
+            listsStack.addArrangedSubview(button(p.name, .list(i), color: palette[(i + mine.count) % palette.count], small: true))
         }
         listsStack.addArrangedSubview(button("Todas las listas", .allLists, small: true))
         select(current, notify: false)
@@ -479,6 +484,9 @@ final class IPadRootViewController: UIViewController {
             guard lists.indices.contains(i) else { return }
             let p = lists[i]
             vc = TrackListViewController(title: p.name, subtitle: "Lista inteligente", tracks: p.tracks(from: LibraryStore.shared.tracks), numbered: false)
+        case .manual(let id):
+            guard PlaylistStore.shared.manual(id) != nil else { return }
+            vc = ManualPlaylistViewController(id: id)
         case .allLists: vc = PlaylistsViewController()
         case .carousel:
             let c = CoverFlowViewController()

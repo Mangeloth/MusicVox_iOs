@@ -116,9 +116,11 @@ final class PlaylistStore {
     static let shared = PlaylistStore()
     static let changed = Notification.Name("MusicVoxPlaylistsChanged")
     private(set) var smart: [SmartPlaylist] = []
+    var manual: [ManualPlaylist] = []
     private let url: URL
 
     private init() {
+        manual = PlaylistStore.loadManual()
         url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("smart.json")
         if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode([SmartPlaylist].self, from: d) {
             smart = s
@@ -166,7 +168,7 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
         titleLabel.font = Fonts.title(32)
         addButton.setTitle("+ Nueva", for: .normal)
         addButton.titleLabel?.font = Fonts.body(16, .semibold)
-        addButton.addAction { [weak self] in self?.edit(nil) }
+        addButton.addAction { [weak self] in self?.newList() }
         let header = UIStackView(arrangedSubviews: [titleLabel, addButton])
         header.alignment = .lastBaseline
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -217,20 +219,43 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
         navigationController?.pushViewController(SmartPlaylistEditor(playlist: p), animated: true)
     }
 
-    func numberOfSections(in tableView: UITableView) -> Int { 2 }
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        section == 0 ? PlaylistStore.shared.smart.count : itunes.count
+    private func newList() {
+        let a = UIAlertController(title: "Nueva lista", message: nil, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "Lista normal", style: .default) { [weak self] _ in
+            guard let s = self else { return }
+            PlaylistPicker.askName(on: s, title: "Lista nueva", current: "") { name in
+                let p = PlaylistStore.shared.createManual(name: name)
+                s.navigationController?.pushViewController(ManualPlaylistViewController(id: p.id), animated: true)
+            }
+        })
+        a.addAction(UIAlertAction(title: "Lista inteligente", style: .default) { [weak self] _ in self?.edit(nil) })
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+        a.popoverPresentationController?.sourceView = addButton
+        a.popoverPresentationController?.sourceRect = addButton.bounds
+        present(a, animated: true)
     }
 
+    // Secciones: 0 mis listas, 1 inteligentes, 2 de iTunes.
+    func numberOfSections(in tableView: UITableView) -> Int { 3 }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        switch section {
+        case 0: return PlaylistStore.shared.manual.count
+        case 1: return PlaylistStore.shared.smart.count
+        default: return itunes.count
+        }
+    }
+
+    private func sectionEmpty(_ section: Int) -> Bool { self.tableView(table, numberOfRowsInSection: section) == 0 }
+
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        if section == 1 && itunes.isEmpty { return nil }
+        if sectionEmpty(section) { return nil }
         let l = UILabel()
-        l.text = section == 0 ? "    INTELIGENTES" : "    DE ITUNES"
+        l.text = ["    MIS LISTAS", "    INTELIGENTES", "    DE ITUNES"][section]
         l.font = Fonts.body(13, .semibold)
         l.textColor = Theme.current.fg2
         return l
     }
-    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { section == 1 && itunes.isEmpty ? 0 : 34 }
+    func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat { sectionEmpty(section) ? 0 : 34 }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
@@ -240,6 +265,17 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
         cell.time.text = nil
         let all = LibraryStore.shared.tracks
         if indexPath.section == 0 {
+            let p = PlaylistStore.shared.manual[indexPath.row]
+            let n = p.tracks.count
+            cell.title.text = p.name
+            cell.subtitle.text = "\(n) \(n == 1 ? "canción" : "canciones")"
+            cell.art.image = nil
+            let pid = p.id
+            cell.tag = pid.hashValue
+            PlaylistCover.load(p, size: 88) { [weak cell] img in
+                if cell?.tag == pid.hashValue { cell?.art.image = img }
+            }
+        } else if indexPath.section == 1 {
             let p = PlaylistStore.shared.smart[indexPath.row]
             let list = p.tracks(from: all)
             cell.title.text = p.name
@@ -258,8 +294,13 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let vc: TrackListViewController
         if indexPath.section == 0 {
+            let p = PlaylistStore.shared.manual[indexPath.row]
+            navigationController?.pushViewController(ManualPlaylistViewController(id: p.id), animated: true)
+            return
+        }
+        let vc: TrackListViewController
+        if indexPath.section == 1 {
             let p = PlaylistStore.shared.smart[indexPath.row]
             vc = TrackListViewController(title: p.name, subtitle: "Lista inteligente", tracks: p.tracks(from: LibraryStore.shared.tracks), numbered: false)
             vc.onEdit = { [weak self] in self?.edit(p) }
@@ -271,7 +312,14 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
     }
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard indexPath.section == 0 else { return nil }
+        if indexPath.section == 0 {
+            let p = PlaylistStore.shared.manual[indexPath.row]
+            let del = UIContextualAction(style: .destructive, title: "Borrar") { _, _, done in
+                PlaylistStore.shared.deleteManual(p.id); done(true)
+            }
+            return UISwipeActionsConfiguration(actions: [del])
+        }
+        guard indexPath.section == 1 else { return nil }
         let p = PlaylistStore.shared.smart[indexPath.row]
         let del = UIContextualAction(style: .destructive, title: "Borrar") { _, _, done in
             PlaylistStore.shared.delete(p.id); done(true)
