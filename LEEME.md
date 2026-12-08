@@ -10,6 +10,9 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+### 1.1.1
+- Artistas: al entrar a un artista se ven sus álbumes en cuadrícula (los más recientes primero), con Reproducir, Aleatorio y «Ver todas las canciones».
+
 ### 1.1.0 · Carrusel completo, datos del álbum en 3 pasos
 - Carrusel: tocar la portada del centro la voltea y muestra sus canciones; al elegir una aparece el reproductor horizontal estilo iPod (portada con reflejo, controles, letra, cola y AirPlay). «Reproduciendo ›» arriba a la derecha lo abre; deslizar a la derecha vuelve a las portadas; girar a vertical abre la pantalla normal.
 - Datos del álbum: 1 · buscar en internet con términos de búsqueda propios («Usar todo» o «Solo carátula»), 2 · editar a mano álbum, artista, año, género y cada canción (número y título), 3 · carátula (Fotos o quitar la tuya). Todo se guarda solo en MusicVox. Botón «Editar datos y carátula» dentro de cada álbum.

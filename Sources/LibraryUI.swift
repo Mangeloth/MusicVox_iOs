@@ -83,10 +83,15 @@ final class AlbumCell: UICollectionViewCell {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
 
-    func configure(_ a: Album, side: CGFloat) {
+    func configure(_ a: Album, side: CGFloat, showYear: Bool = false) {
         let theme = Theme.current
         title.text = a.title
-        subtitle.text = a.artist
+        if showYear {
+            let y = a.tracks.map { $0.year }.first { $0 > 0 }
+            subtitle.text = y.map { "\($0)" } ?? "\(a.tracks.count) \(a.tracks.count == 1 ? "canción" : "canciones")"
+        } else {
+            subtitle.text = a.artist
+        }
         title.textColor = theme.fg
         subtitle.textColor = theme.fg2
         art.load(a.representative, size: side, fallback: a.title)
@@ -393,7 +398,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
             }
         } else {
             let a = artists[indexPath.row]
-            navigationController?.pushViewController(TrackListViewController(title: a.name, subtitle: "Artista", tracks: a.tracks, numbered: false), animated: true)
+            navigationController?.pushViewController(ArtistViewController(name: a.name), animated: true)
         }
     }
 
@@ -682,5 +687,155 @@ final class FolderViewController: ListScreen, UITableViewDataSource, UITableView
 
     func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
         indexPath.row >= folders.count ? queueActions([tracks[indexPath.row - folders.count]]) : nil
+    }
+}
+
+// MARK: - Artista (álbumes en cuadrícula, como Apple Music)
+
+final class ArtistHeaderView: UICollectionReusableView {
+    static let id = "artistHeader"
+    let name = UILabel(), info = UILabel(), albumsLabel = UILabel()
+    let play = PillButton(title: "Reproducir", height: 40)
+    let shuffle = PillButton(title: "Aleatorio", height: 40)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        name.font = Fonts.title(30); name.numberOfLines = 2
+        info.font = Fonts.body(13)
+        albumsLabel.font = Fonts.body(13, .semibold); albumsLabel.text = "ÁLBUMES"
+        play.isOn = true
+        let buttons = UIStackView(arrangedSubviews: [play, shuffle]); buttons.spacing = 12; buttons.distribution = .fillEqually
+        let s = UIStackView(arrangedSubviews: [name, info, buttons, albumsLabel])
+        s.axis = .vertical; s.spacing = 4
+        s.setCustomSpacing(16, after: info); s.setCustomSpacing(22, after: buttons)
+        s.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(s)
+        NSLayoutConstraint.activate([
+            s.leadingAnchor.constraint(equalTo: leadingAnchor), s.trailingAnchor.constraint(equalTo: trailingAnchor),
+            s.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            buttons.widthAnchor.constraint(lessThanOrEqualToConstant: 360)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+}
+
+final class ArtistFooterView: UICollectionReusableView {
+    static let id = "artistFooter"
+    let all = PillButton(title: "Ver todas las canciones", height: 40)
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        addSubview(all)
+        NSLayoutConstraint.activate([
+            all.leadingAnchor.constraint(equalTo: leadingAnchor), all.trailingAnchor.constraint(equalTo: trailingAnchor),
+            all.topAnchor.constraint(equalTo: topAnchor, constant: 12)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+}
+
+final class ArtistViewController: ListScreen, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    private let name: String
+    private var tracks: [Track] = []
+    private var albums: [Album] = []
+    private let layout = UICollectionViewFlowLayout()
+    private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
+
+    init(name: String) {
+        self.name = name
+        super.init(nibName: nil, bundle: nil)
+        title = name
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        grid.backgroundColor = .clear
+        grid.dataSource = self; grid.delegate = self
+        grid.alwaysBounceVertical = true
+        grid.register(AlbumCell.self, forCellWithReuseIdentifier: AlbumCell.id)
+        grid.register(ArtistHeaderView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: ArtistHeaderView.id)
+        grid.register(ArtistFooterView.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: ArtistFooterView.id)
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(grid)
+        let g = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            grid.topAnchor.constraint(equalTo: view.topAnchor),
+            grid.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            grid.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        layout.sectionInset = UIEdgeInsets(top: 4, left: 20, bottom: 24, right: 20)
+        layout.minimumInteritemSpacing = 14
+        layout.minimumLineSpacing = 20
+        NotificationCenter.default.addObserver(self, selector: #selector(load), name: LibraryStore.changed, object: nil)
+        load()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let w = view.safeAreaLayoutGuide.layoutFrame.width - 40
+        let cols: CGFloat = w > 900 ? 5 : (w > 600 ? 4 : (w > 420 ? 3 : 2))
+        let side = floor((w - (cols - 1) * 14) / cols)
+        if layout.itemSize.width != side {
+            layout.itemSize = CGSize(width: side, height: side + 46)
+            layout.headerReferenceSize = CGSize(width: w, height: 210)
+            layout.footerReferenceSize = CGSize(width: w, height: 60)
+            layout.invalidateLayout()
+        }
+    }
+
+    @objc private func load() {
+        let lib = LibraryStore.shared
+        tracks = lib.artists.first { $0.name == name }?.tracks ?? []
+        let ids = Set(tracks.map { $0.id })
+        let year: (Album) -> Int = { $0.tracks.map { $0.year }.first { $0 > 0 } ?? 0 }
+        // Los más recientes primero, como Apple Music.
+        albums = lib.albums.filter { $0.tracks.contains { ids.contains($0.id) } }
+            .sorted { (year($0), $1.title.lowercased()) > (year($1), $0.title.lowercased()) }
+        grid.reloadData()
+    }
+
+    override func applyListTheme() { grid.reloadData() }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { albums.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let c = collectionView.dequeueReusableCell(withReuseIdentifier: AlbumCell.id, for: indexPath) as! AlbumCell
+        c.configure(albums[indexPath.item], side: layout.itemSize.width, showYear: true)
+        return c
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        navigationController?.pushViewController(TrackListViewController.album(albums[indexPath.item]), animated: true)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
+        let theme = Theme.current
+        if kind == UICollectionView.elementKindSectionFooter {
+            let f = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: ArtistFooterView.id, for: indexPath) as! ArtistFooterView
+            f.all.removeTarget(nil, action: nil, for: .allEvents)
+            f.all.addAction { [weak self] in
+                guard let self = self else { return }
+                self.navigationController?.pushViewController(TrackListViewController(title: self.name, subtitle: "Todas las canciones", tracks: self.tracks, numbered: false), animated: true)
+            }
+            return f
+        }
+        let h = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: ArtistHeaderView.id, for: indexPath) as! ArtistHeaderView
+        h.name.text = name
+        let n = tracks.count, m = albums.count
+        h.info.text = "\(m) \(m == 1 ? "álbum" : "álbumes") · \(n) \(n == 1 ? "canción" : "canciones")"
+        h.name.textColor = theme.fg; h.info.textColor = theme.fg2; h.albumsLabel.textColor = theme.fg2
+        h.play.removeTarget(nil, action: nil, for: .allEvents)
+        h.shuffle.removeTarget(nil, action: nil, for: .allEvents)
+        h.play.addAction { [weak self] in guard let s = self else { return }; PlayerEngine.shared.play(s.tracks) }
+        h.shuffle.addAction { [weak self] in
+            guard let s = self, !s.tracks.isEmpty else { return }
+            PlayerEngine.shared.play(s.tracks, startAt: Int.random(in: 0..<s.tracks.count), shuffled: true)
+        }
+        return h
     }
 }
