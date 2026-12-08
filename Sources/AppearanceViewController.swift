@@ -74,7 +74,7 @@ final class AppearanceViewController: BaseViewController {
         // Animación
         stack.addArrangedSubview(section("Animación"))
         stack.addArrangedSubview(grid(STGAnimation.allCases.map { a in
-            let b = PillButton(title: a.rawValue, height: 40)
+            let b = PillButton(title: a.title, height: 40)
             b.titleLabel?.font = Fonts.body(12, .bold)
             b.addAction { Settings.shared.animation = a }
             animationPills.append((b, a))

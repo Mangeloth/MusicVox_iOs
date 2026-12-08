@@ -17,69 +17,67 @@ enum STGPalette: String, CaseIterable {
     }
 
     /// Color de la paleta para un valor entre 0 y 1.
-    func color(_ value: CGFloat) -> UIColor {
+    func color(_ value: CGFloat, alpha: CGFloat = 1) -> UIColor {
         let x = min(max(value, 0), 1) * 3
         let i = min(2, Int(x)), f = x - CGFloat(i)
         let a = stops[i], b = stops[i + 1]
         func mix(_ k: Int) -> CGFloat { (a[k] + (b[k] - a[k]) * f) / 255 }
-        return UIColor(red: mix(0), green: mix(1), blue: mix(2), alpha: 1)
+        return UIColor(red: mix(0), green: mix(1), blue: mix(2), alpha: alpha)
     }
 }
 
-/// Las 8 animaciones de la tira LED STG. Cada una da la intensidad (0…1) del segmento `i` (0…11) en el tiempo `t` (ms).
+/// Las 8 animaciones de fondo (v2): formas libres en lugar de franjas de tira LED.
 enum STGAnimation: String, CaseIterable {
-    case fire = "FIRE", monitor = "MONITOR", pulse = "PULSE", prism = "PRISM", comet = "COMET", scanner = "SCANNER", wave = "WAVE", rain = "RAIN"
+    case aurora = "AURORA", nebula = "NEBULA", ondas = "ONDAS", cortina = "CORTINA"
+    case orbitas = "ORBITAS", lava = "LAVA", prisma = "PRISMA", nucleo = "NUCLEO"
 
-    func value(_ i: Int, _ t: Double) -> Double {
-        let n = Double(i)
-        func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
-        func fract(_ x: Double) -> Double { x - floor(x) }
+    var title: String {
         switch self {
-        case .fire:
-            return clamp(0.45 + 0.5 * sin(t / 130 + n * 1.7) * sin(t / 77 + n * 2.3)) * (1 - abs(n - 5.5) / 9)
-        case .monitor:
-            let level = 0.55 + 0.35 * sin(t / 350) * sin(t / 110)
-            if n / 11 < level { return 0.25 + 0.75 * n / 11 }
-            return abs(n / 11 - level - 0.02) < 0.05 ? 1 : 0
-        case .pulse:
-            return clamp(1 - abs(abs(n - 5.5) - (t / 130).truncatingRemainder(dividingBy: 7)) / 1.6)
-        case .prism:
-            return ((Int(floor(n / 2 + t / 260)) % 2) != 0 ? 0.9 : 0.05) * (0.4 + 0.6 * n / 11)
-        case .comet:
-            return clamp(1 - abs(n - (11 - abs((t / 110).truncatingRemainder(dividingBy: 22) - 11))) / 4)
-        case .scanner:
-            return clamp(1 - abs(n - (11 - abs((t / 90).truncatingRemainder(dividingBy: 22) - 11))) / 1.8)
-        case .wave:
-            return 0.5 + 0.5 * sin(n * 0.6 + t / 250) * sin(t / 900 + n * 0.2)
-        case .rain:
-            let r = fract(sin(n * 91.3 + floor(t / 160) * 17.1) * 43758.5)
-            return r > 0.78 ? 1 - fract(t / 160) * 0.8 : 0
+        case .aurora: return "Aurora"
+        case .nebula: return "Nebulosa"
+        case .ondas: return "Ondas"
+        case .cortina: return "Cortina"
+        case .orbitas: return "Órbitas"
+        case .lava: return "Lava"
+        case .prisma: return "Prisma"
+        case .nucleo: return "Núcleo"
         }
     }
 }
 
-/// Fondo animado a pantalla completa: 12 franjas de luz difuminada que siguen la animación y paleta elegidas.
-final class STGBackgroundView: UIView {
-    private let segments = 12
-    private var columns: [CAGradientLayer] = []
-    private let veil = CAGradientLayer()
-    private var link: CADisplayLink?
-    private var startTime = CACurrentMediaTime()
+/// Una forma del fondo en un cuadro de la animación.
+private struct Sprite {
+    enum Kind { case glow, dot, band, ring, plane, ray }
+    var kind: Kind
+    var center: CGPoint
+    var size: CGSize
+    var tone: CGFloat          // posición en la paleta (0…1)
+    var tone2: CGFloat = 0
+    var alpha: CGFloat = 1     // opacidad del color
+    var opacity: CGFloat = 1   // opacidad de la capa
+    var angle: CGFloat = 0     // radianes
+    var skew: CGFloat = 0
+    var offset: CGFloat = 0    // para rayos: distancia desde el centro
+    var border: CGFloat = 0
+}
 
-    /// Energía de la música (0…1). Mientras no hay reproductor se simula un golpe a 120 BPM.
+/// Fondo animado a pantalla completa. Dibuja con capas nativas (degradados radiales y lineales), sin Metal,
+/// para que también corra en iPhone 6 y iPad mini 2.
+final class STGBackgroundView: UIView {
+    private var pool: [CAGradientLayer] = []
+    private let veil = CAGradientLayer()
+    private let canvas = CALayer()
+    private var link: CADisplayLink?
+    private let startTime = CACurrentMediaTime()
+
+    /// Energía de la música (0…1). Si no hay, se simula un golpe a 120 BPM.
     var musicEnergy: (() -> Double)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        for _ in 0..<segments {
-            let g = CAGradientLayer()
-            g.startPoint = CGPoint(x: 0, y: 0.5)
-            g.endPoint = CGPoint(x: 1, y: 0.5)
-            g.locations = [0, 0.5, 1]
-            layer.addSublayer(g)
-            columns.append(g)
-        }
+        clipsToBounds = true
+        layer.addSublayer(canvas)
         layer.addSublayer(veil)
         NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: Settings.changed, object: nil)
         settingsChanged()
@@ -97,11 +95,7 @@ final class STGBackgroundView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        let w = bounds.width / CGFloat(segments)
-        for (i, g) in columns.enumerated() {
-            // Cada franja es más ancha que su segmento para que se mezclen entre sí.
-            g.frame = CGRect(x: CGFloat(i) * w - w * 1.1, y: -bounds.height * 0.05, width: w * 3.2, height: bounds.height * 1.1)
-        }
+        canvas.frame = bounds
         veil.frame = bounds
         CATransaction.commit()
         renderFrame()
@@ -111,51 +105,192 @@ final class STGBackgroundView: UIView {
         let s = Settings.shared, theme = Theme.current
         backgroundColor = theme.base
         let b = theme.base
-        veil.colors = [b.withAlphaComponent(theme.dark ? 0.35 : 0.65).cgColor,
-                       b.withAlphaComponent(theme.dark ? 0.15 : 0.35).cgColor,
-                       b.withAlphaComponent(theme.dark ? 0.55 : 0.70).cgColor]
+        veil.colors = [b.withAlphaComponent(theme.dark ? 0.35 : 0.5).cgColor,
+                       b.withAlphaComponent(theme.dark ? 0.10 : 0.2).cgColor,
+                       b.withAlphaComponent(theme.dark ? 0.50 : 0.6).cgColor]
         veil.locations = [0, 0.45, 1]
         let animate = s.backgroundOn && window != nil
         if animate && link == nil {
             let l = CADisplayLink(target: self, selector: #selector(tick))
-            l.preferredFramesPerSecond = s.lite ? 15 : 30
             l.add(to: .main, forMode: .common)
             link = l
         } else if !animate {
             link?.invalidate(); link = nil
         }
-        link?.preferredFramesPerSecond = s.lite ? 15 : 30
+        link?.preferredFramesPerSecond = s.lite ? 20 : 30
         renderFrame()
     }
 
     @objc private func tick() { renderFrame() }
 
+    /// Golpe simulado a 120 BPM (vista previa del modo reactivo).
+    static func simulatedBeat(_ t: Double) -> Double {
+        exp(-(t.truncatingRemainder(dividingBy: 500) / 500) * 5) * (0.7 + 0.3 * abs(sin(t / 2000)))
+    }
+
     private func renderFrame() {
+        guard bounds.width > 0 else { return }
         let s = Settings.shared, theme = Theme.current
         let on = s.backgroundOn
-        let t = on ? (CACurrentMediaTime() - startTime) * 1000 : 2600
-        let energy: Double
-        if s.reactive && on {
-            energy = musicEnergy?() ?? STGBackgroundView.simulatedBeat(t)
-        } else {
-            energy = 0
-        }
-        let strength = (theme.dark ? 0.75 : 0.5) * s.level
+        let t = on ? (CACurrentMediaTime() - startTime) * 1000 : 4200
+        let react = s.reactive && on
+        let e = react ? CGFloat(musicEnergy?() ?? STGBackgroundView.simulatedBeat(t)) : 0
+        let sprites = STGBackgroundView.sprites(s.animation, t: t, e: e, react: react, lite: s.lite, size: bounds.size)
+        let strength = CGFloat(s.level) * (theme.dark ? 1 : 0.7)
+
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for (i, g) in columns.enumerated() {
-            var x = s.animation.value(i, t)
-            if s.reactive && on {
-                x = min(max(x * (0.45 + 0.7 * energy) + 0.35 * energy * (1 - abs(Double(i) - 5.5) / 6), 0), 1)
-            }
-            let c = s.palette.color(CGFloat(0.35 + 0.65 * x))
-            g.colors = [c.withAlphaComponent(0).cgColor, c.cgColor, c.withAlphaComponent(0).cgColor]
-            g.opacity = Float(strength * (on ? 0.25 + 0.75 * x : 0.35))
+        while pool.count < sprites.count {
+            let g = CAGradientLayer()
+            canvas.addSublayer(g)
+            pool.append(g)
+        }
+        for (i, g) in pool.enumerated() {
+            guard i < sprites.count else { g.isHidden = true; continue }
+            g.isHidden = false
+            apply(sprites[i], to: g, palette: s.palette, strength: strength)
         }
         CATransaction.commit()
     }
 
-    /// Golpe simulado a 120 BPM (vista previa del modo reactivo).
-    static func simulatedBeat(_ t: Double) -> Double {
-        exp(-(t.truncatingRemainder(dividingBy: 500) / 500) * 5) * (0.7 + 0.3 * abs(sin(t / 2000)))
+    private func apply(_ sp: Sprite, to g: CAGradientLayer, palette: STGPalette, strength: CGFloat) {
+        let c = palette.color(sp.tone, alpha: sp.alpha)
+        let clear = palette.color(sp.tone, alpha: 0)
+        g.transform = CATransform3DIdentity
+        g.anchorPoint = sp.kind == .ray ? CGPoint(x: 0.5, y: 1) : CGPoint(x: 0.5, y: 0.5)
+        g.bounds = CGRect(origin: .zero, size: sp.size)
+        g.position = sp.center
+        g.opacity = Float(min(max(sp.opacity * strength, 0), 1))
+        g.borderWidth = 0
+        g.cornerRadius = 0
+        g.locations = nil
+        switch sp.kind {
+        case .glow:
+            g.type = .radial
+            g.colors = [c.cgColor, clear.cgColor]
+            g.startPoint = CGPoint(x: 0.5, y: 0.5); g.endPoint = CGPoint(x: 1, y: 1)
+        case .dot:
+            g.type = .radial
+            g.colors = [c.cgColor, clear.cgColor]
+            g.locations = [0, 0.7]
+            g.startPoint = CGPoint(x: 0.5, y: 0.5); g.endPoint = CGPoint(x: 1, y: 1)
+        case .band:
+            g.type = .radial
+            g.colors = [palette.color(0.95, alpha: 0.9).cgColor, c.cgColor, clear.cgColor]
+            g.locations = [0, 0.45, 1]
+            g.startPoint = CGPoint(x: 0.5, y: 0.55); g.endPoint = CGPoint(x: 1, y: 1)
+        case .ring:
+            g.type = .axial
+            g.colors = [UIColor.clear.cgColor, UIColor.clear.cgColor]
+            g.borderWidth = sp.border
+            g.borderColor = c.cgColor
+            g.cornerRadius = sp.size.width / 2
+        case .plane:
+            g.type = .axial
+            g.colors = [clear.cgColor, palette.color(sp.tone2, alpha: sp.alpha).cgColor]
+            g.startPoint = CGPoint(x: 0, y: 0); g.endPoint = CGPoint(x: 1, y: 1)
+            g.cornerRadius = sp.size.width * 0.16
+        case .ray:
+            g.type = .axial
+            g.colors = [palette.color(0.95).cgColor, palette.color(0.5, alpha: 0.2).cgColor]
+            g.startPoint = CGPoint(x: 0.5, y: 0); g.endPoint = CGPoint(x: 0.5, y: 1)
+            g.cornerRadius = sp.size.width / 2
+        }
+        var tr = CATransform3DMakeRotation(sp.angle, 0, 0, 1)
+        if sp.skew != 0 {
+            var k = CATransform3DIdentity
+            k.m21 = tan(sp.skew)
+            tr = CATransform3DConcat(k, tr)
+        }
+        if sp.kind == .ray { tr = CATransform3DTranslate(tr, 0, -sp.offset, 0) }
+        g.transform = tr
+    }
+
+    // MARK: - Las 8 animaciones
+
+    private static func sprites(_ anim: STGAnimation, t: Double, e: CGFloat, react: Bool, lite: Bool, size: CGSize) -> [Sprite] {
+        let W = size.width / 100, H = size.height / 100
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * W, y: y * H) }
+        func sq(_ s: CGFloat) -> CGSize { CGSize(width: s * W, height: s * W) }
+        func S(_ x: Double) -> CGFloat { CGFloat(sin(x)) }
+        func C(_ x: Double) -> CGFloat { CGFloat(cos(x)) }
+        func fr(_ x: Double) -> Double { x - floor(x) }
+        func rnd(_ n: Double) -> Double { fr(sin(n * 91.345 + 7.13) * 43758.5453) }
+        var out: [Sprite] = []
+
+        switch anim {
+        case .aurora:
+            for k in 0..<5 {
+                let d = Double(k)
+                let s = (95 + 25 * S(t / 3100 + d * 1.7)) * (1 + 0.3 * e)
+                out.append(Sprite(kind: .glow, center: P(50 + 38 * S(t / (5200 + d * 900) + d * 1.3), 50 + 36 * S(t / (6100 + d * 700) + d * 2.1)),
+                                  size: sq(s), tone: 0.35 + 0.16 * CGFloat(k), alpha: 0.95))
+            }
+        case .nebula:
+            out.append(Sprite(kind: .glow, center: P(30, 35), size: sq(120), tone: 0.35, alpha: 0.6))
+            out.append(Sprite(kind: .glow, center: P(75, 75), size: sq(110), tone: 0.55, alpha: 0.5))
+            for j in 0..<(lite ? 22 : 40) {
+                let d = Double(j)
+                let sp = 0.000035 + 0.00007 * rnd(d + 3)
+                let y = 112 - CGFloat(fr(rnd(d) + t * sp * Double(1 + 2.5 * e))) * 124
+                let s = CGFloat(1 + 2.6 * rnd(d + 7)) * (1 + 0.8 * e)
+                out.append(Sprite(kind: .dot, center: P(CGFloat(rnd(d + 11)) * 100 + 3 * S(t / 1700 + d), y), size: sq(s),
+                                  tone: CGFloat(0.75 + 0.25 * rnd(d + 5)), opacity: 0.35 + 0.65 * abs(S(t / 650 + d * 1.9))))
+            }
+        case .ondas:
+            out.append(Sprite(kind: .glow, center: P(50, 60), size: sq(70 + 30 * e), tone: 0.45, alpha: 0.8))
+            let period: Double = react ? 500 : 1400
+            for k in 0..<6 {
+                let age = CGFloat(fr(t / (period * 6) + Double(k) / 6))
+                out.append(Sprite(kind: .ring, center: P(50, 60), size: sq(8 + age * 200), tone: 0.55 + 0.45 * (1 - age),
+                                  opacity: pow(1 - age, 1.4), border: 1.5 + 3 * (1 - age)))
+            }
+        case .cortina:
+            for k in 0..<5 {
+                let d = Double(k)
+                out.append(Sprite(kind: .band, center: P(10 + 20 * CGFloat(k) + 12 * S(t / 2300 + d * 1.4), 48 + 6 * S(t / 2900 + d)),
+                                  size: CGSize(width: 30 * W * (1 + 0.6 * e), height: 135 * H), tone: 0.45 + 0.12 * CGFloat(k), alpha: 0.8,
+                                  opacity: 0.55 + 0.35 * S(t / 1300 + d * 2), angle: 0.21 * S(t / 3100 + d), skew: 0.28 * S(t / 1900 + d * 0.7)))
+            }
+        case .orbitas:
+            out.append(Sprite(kind: .glow, center: P(50, 50), size: sq(60 + 25 * e), tone: 0.5, alpha: 0.85))
+            for k in 0..<6 {
+                let d = Double(k), dir: Double = k % 2 == 1 ? 1 : -1
+                let rx = 16 + 7 * CGFloat(k), ry = rx * 1.25
+                for g in 0..<(lite ? 3 : 5) {
+                    let a = dir * t / (2000 + 450 * d) + d * 1.1 - dir * Double(g) * 0.11
+                    let s = (5.5 - CGFloat(g) * 0.9) * (1 + 0.6 * e)
+                    out.append(Sprite(kind: .dot, center: CGPoint(x: (50 + rx * C(a)) * W, y: 50 * H + ry * S(a) * W), size: sq(s),
+                                      tone: 1, opacity: 1 - CGFloat(g) * 0.2))
+                }
+            }
+        case .lava:
+            out.append(Sprite(kind: .glow, center: P(50, 108), size: CGSize(width: 150 * W, height: 80 * W), tone: 0.6, alpha: 0.9))
+            for k in 0..<7 {
+                let d = Double(k)
+                let s = CGFloat(32 + 16 * rnd(d)) * (1 + 0.25 * e)
+                let y = 118 - CGFloat(fr(t / (16000 + d * 2300) + rnd(d + 9))) * 136
+                out.append(Sprite(kind: .glow, center: P(12 + CGFloat(k) * 12.5 + 9 * S(t / 2700 + d), y),
+                                  size: CGSize(width: s * W, height: s * W * (1 + 0.15 * S(t / 900 + d))), tone: 0.45 + 0.08 * CGFloat(k), alpha: 0.95))
+            }
+        case .prisma:
+            for k in 0..<6 {
+                let d = Double(k), dir: Double = k % 2 == 1 ? 1 : -1
+                let sc = (0.45 + 0.13 * CGFloat(k)) * (1 + 0.15 * e)
+                out.append(Sprite(kind: .plane, center: P(50, 50), size: sq(75 * sc), tone: 0.35 + 0.1 * CGFloat(k), tone2: 0.55 + 0.08 * CGFloat(k),
+                                  alpha: 0.6, angle: CGFloat((dir * t / (60 + 18 * d) + d * 30) * .pi / 180)))
+            }
+        case .nucleo:
+            out.append(Sprite(kind: .glow, center: P(50, 50), size: sq(130), tone: 0.35, alpha: 0.5))
+            out.append(Sprite(kind: .glow, center: P(50, 50), size: sq(55 + 30 * e), tone: 0.7, alpha: 0.95))
+            let rays = lite ? 20 : 32
+            for k in 0..<rays {
+                let d = Double(k)
+                let sp = 0.5 + 0.5 * S(t / 170 + d * 0.9) * S(t / 530 + d * 0.4)
+                let L = 8 + 24 * (react ? min(max(sp * (0.4 + e), 0), 1.2) : sp)
+                out.append(Sprite(kind: .ray, center: P(50, 50), size: CGSize(width: 1.6 * W, height: L * W), tone: 0.9,
+                                  angle: CGFloat((d * 360 / Double(rays) + t / 120) * .pi / 180), offset: 15 * W))
+            }
+        }
+        return out
     }
 }

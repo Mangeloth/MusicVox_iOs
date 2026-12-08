@@ -2,7 +2,7 @@ import UIKit
 
 /// Superficie de cristal: desenfoque del fondo + tinte + borde fino.
 /// En modo ligero no desenfoca (es lo más pesado para el iPhone 6 y el iPad mini 2) y usa un relleno translúcido.
-final class GlassView: UIView {
+class GlassView: UIView {
     let contentView = UIView()
     private let blur = UIVisualEffectView(effect: nil)
     private let tint = UIView()

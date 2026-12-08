@@ -1,0 +1,484 @@
+import UIKit
+
+// MARK: - Celdas
+
+final class TrackCell: UITableViewCell {
+    static let id = "track"
+    let art = ArtworkView(radius: 6)
+    let title = UILabel()
+    let subtitle = UILabel()
+    let time = UILabel()
+    let number = UILabel()
+    private var artWidth: NSLayoutConstraint!
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        title.font = Fonts.body(15, .medium)
+        subtitle.font = Fonts.body(12)
+        time.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        number.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .medium)
+        number.textAlignment = .center
+        let texts = UIStackView(arrangedSubviews: [title, subtitle])
+        texts.axis = .vertical; texts.spacing = 2
+        let row = UIStackView(arrangedSubviews: [number, art, texts, time])
+        row.axis = .horizontal; row.spacing = 12; row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        time.setContentHuggingPriority(.required, for: .horizontal)
+        time.setContentCompressionResistancePriority(.required, for: .horizontal)
+        artWidth = art.widthAnchor.constraint(equalToConstant: 44)
+        NSLayoutConstraint.activate([
+            artWidth, art.heightAnchor.constraint(equalTo: art.widthAnchor),
+            number.widthAnchor.constraint(equalToConstant: 26),
+            row.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            row.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 7),
+            row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -7)
+        ])
+        let sel = UIView()
+        sel.backgroundColor = UIColor(white: 0.5, alpha: 0.18)
+        selectedBackgroundView = sel
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    /// `showNumber`: en la vista de álbum se ve el número de pista en lugar de la carátula.
+    func configure(_ t: Track, showNumber: Bool, playing: Bool) {
+        let theme = Theme.current
+        title.text = t.title
+        subtitle.text = showNumber ? t.artist : "\(t.artist) · \(t.album)"
+        time.text = formatTime(t.duration)
+        number.isHidden = !showNumber
+        art.isHidden = showNumber
+        number.text = t.trackNumber > 0 ? "\(t.trackNumber)" : "–"
+        if !showNumber { art.load(t, size: 44, fallback: t.album) }
+        title.textColor = playing ? theme.accentText : theme.fg
+        subtitle.textColor = theme.fg2
+        time.textColor = theme.fg3
+        number.textColor = playing ? theme.accentText : theme.fg3
+    }
+}
+
+final class AlbumCell: UICollectionViewCell {
+    static let id = "album"
+    let art = ArtworkView(radius: 10)
+    let title = UILabel()
+    let subtitle = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        title.font = Fonts.body(14, .semibold)
+        subtitle.font = Fonts.body(12)
+        let s = UIStackView(arrangedSubviews: [art, title, subtitle])
+        s.axis = .vertical; s.spacing = 3
+        s.setCustomSpacing(8, after: art)
+        s.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(s)
+        NSLayoutConstraint.activate([
+            art.heightAnchor.constraint(equalTo: art.widthAnchor),
+            s.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            s.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            s.topAnchor.constraint(equalTo: contentView.topAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    func configure(_ a: Album, side: CGFloat) {
+        let theme = Theme.current
+        title.text = a.title
+        subtitle.text = a.artist
+        title.textColor = theme.fg
+        subtitle.textColor = theme.fg2
+        art.load(a.representative, size: side, fallback: a.title)
+    }
+}
+
+// MARK: - Base para pantallas con lista
+
+class ListScreen: UIViewController {
+    let background = STGBackgroundView()
+    override var preferredStatusBarStyle: UIStatusBarStyle { Theme.current.statusBar }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        background.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(background)
+        NSLayoutConstraint.activate([
+            background.leadingAnchor.constraint(equalTo: view.leadingAnchor), background.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            background.topAnchor.constraint(equalTo: view.topAnchor), background.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        NotificationCenter.default.addObserver(self, selector: #selector(themeDidChange), name: Settings.changed, object: nil)
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc func themeDidChange() {
+        setNeedsStatusBarAppearanceUpdate()
+        applyListTheme()
+    }
+
+    func applyListTheme() {}
+
+    func styledTable() -> UITableView {
+        let t = UITableView(frame: .zero, style: .plain)
+        t.backgroundColor = .clear
+        t.separatorStyle = .none
+        t.rowHeight = 58
+        t.translatesAutoresizingMaskIntoConstraints = false
+        t.register(TrackCell.self, forCellReuseIdentifier: TrackCell.id)
+        t.indicatorStyle = Theme.current.dark ? .white : .black
+        return t
+    }
+}
+
+// MARK: - Biblioteca
+
+final class LibraryViewController: ListScreen, UITableViewDataSource, UITableViewDelegate,
+    UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchBarDelegate {
+
+    private enum Mode: Int { case songs, albums, artists }
+    private var mode: Mode = .albums
+    private let titleLabel = UILabel()
+    private let countLabel = UILabel()
+    private let segments = UISegmentedControl(items: ["Canciones", "Álbumes", "Artistas"])
+    private let search = UISearchBar()
+    private lazy var table = styledTable()
+    private let layout = UICollectionViewFlowLayout()
+    private lazy var grid = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    private let emptyCard = GlassView()
+    private let emptyTitle = UILabel()
+    private let emptyBody = UILabel()
+    private let spinner = UIActivityIndicatorView(style: .white)
+
+    private var songs: [Track] = []
+    private var albums: [Album] = []
+    private var artists: [Artist] = []
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        titleLabel.text = "Biblioteca"
+        titleLabel.font = Fonts.title(32)
+        countLabel.font = Fonts.body(13)
+        segments.selectedSegmentIndex = mode.rawValue
+        segments.addAction(for: .valueChanged) { [weak self] in
+            guard let self = self else { return }
+            self.mode = Mode(rawValue: self.segments.selectedSegmentIndex) ?? .songs
+            self.reloadData()
+        }
+        search.searchBarStyle = .minimal
+        search.placeholder = "Buscar canción, artista o álbum"
+        search.delegate = self
+        search.autocapitalizationType = .none
+
+        table.dataSource = self
+        table.delegate = self
+        table.keyboardDismissMode = .onDrag
+
+        layout.minimumInteritemSpacing = 14
+        layout.minimumLineSpacing = 18
+        layout.sectionInset = UIEdgeInsets(top: 8, left: 20, bottom: 24, right: 20)
+        grid.backgroundColor = .clear
+        grid.dataSource = self
+        grid.delegate = self
+        grid.alwaysBounceVertical = true
+        grid.keyboardDismissMode = .onDrag
+        grid.register(AlbumCell.self, forCellWithReuseIdentifier: AlbumCell.id)
+        grid.translatesAutoresizingMaskIntoConstraints = false
+
+        emptyTitle.font = Fonts.body(17, .semibold); emptyTitle.numberOfLines = 0
+        emptyBody.font = Fonts.body(14); emptyBody.numberOfLines = 0
+        let es = UIStackView(arrangedSubviews: [emptyTitle, emptyBody])
+        es.axis = .vertical; es.spacing = 6
+        es.translatesAutoresizingMaskIntoConstraints = false
+        emptyCard.contentView.addSubview(es)
+        emptyCard.translatesAutoresizingMaskIntoConstraints = false
+
+        let header = UIStackView(arrangedSubviews: [titleLabel, countLabel, segments, search])
+        header.axis = .vertical; header.spacing = 8
+        header.setCustomSpacing(12, after: countLabel)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        for v in [table, grid, header, emptyCard, spinner] as [UIView] { view.addSubview(v) }
+
+        let g = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: g.topAnchor, constant: 12),
+            header.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
+            header.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
+            table.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 4),
+            table.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            grid.topAnchor.constraint(equalTo: table.topAnchor),
+            grid.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            grid.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            emptyCard.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 16),
+            emptyCard.leadingAnchor.constraint(equalTo: header.leadingAnchor),
+            emptyCard.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            es.leadingAnchor.constraint(equalTo: emptyCard.contentView.leadingAnchor, constant: 16),
+            es.trailingAnchor.constraint(equalTo: emptyCard.contentView.trailingAnchor, constant: -16),
+            es.topAnchor.constraint(equalTo: emptyCard.contentView.topAnchor, constant: 14),
+            es.bottomAnchor.constraint(equalTo: emptyCard.contentView.bottomAnchor, constant: -14),
+            spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            spinner.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 40)
+        ])
+
+        NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged), name: LibraryStore.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(playerChanged), name: PlayerEngine.changed, object: nil)
+        applyListTheme()
+        reloadData()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let w = view.safeAreaLayoutGuide.layoutFrame.width - 40
+        let cols: CGFloat = w > 900 ? 5 : (w > 600 ? 4 : (w > 420 ? 3 : 2))
+        let side = floor((w - (cols - 1) * 14) / cols)
+        if layout.itemSize.width != side {
+            layout.itemSize = CGSize(width: side, height: side + 46)
+            layout.invalidateLayout()
+        }
+    }
+
+    @objc private func libraryChanged() { reloadData() }
+    @objc private func playerChanged() { if mode == .songs { table.reloadData() } }
+
+    override func applyListTheme() {
+        let theme = Theme.current
+        titleLabel.textColor = theme.fg
+        countLabel.textColor = theme.fg2
+        segments.tintColor = theme.accentText
+        if #available(iOS 13.0, *) {
+            segments.selectedSegmentTintColor = Theme.accent
+            segments.setTitleTextAttributes([.foregroundColor: theme.fg], for: .normal)
+            segments.setTitleTextAttributes([.foregroundColor: UIColor(hex: 0x0B0B0D)], for: .selected)
+        }
+        search.barStyle = theme.dark ? .black : .default
+        search.keyboardAppearance = theme.dark ? .dark : .light
+        if #available(iOS 13.0, *) {
+            search.searchTextField.textColor = theme.fg
+        } else if let field = search.value(forKey: "searchField") as? UITextField {
+            field.textColor = theme.fg
+        }
+        emptyTitle.textColor = theme.fg
+        emptyBody.textColor = theme.fg2
+        spinner.color = theme.fg2
+        table.indicatorStyle = theme.dark ? .white : .black
+        table.reloadData()
+        grid.reloadData()
+    }
+
+    private func reloadData() {
+        let lib = LibraryStore.shared
+        let q = (search.text ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        func match(_ s: String...) -> Bool { q.isEmpty || s.contains { $0.lowercased().contains(q) } }
+        songs = lib.tracks.filter { match($0.title, $0.artist, $0.album) }
+        albums = lib.albums.filter { match($0.title, $0.artist) }
+        artists = lib.artists.filter { match($0.name) }
+        countLabel.text = lib.tracks.isEmpty ? " " :
+            "\(lib.tracks.count) canciones · \(lib.syncedCount) de iTunes · \(lib.fileCount) en archivos"
+
+        let empty = lib.tracks.isEmpty && !lib.isLoading
+        emptyCard.isHidden = !empty
+        if empty {
+            if lib.syncedDenied {
+                emptyTitle.text = "Sin permiso para tu música de iTunes"
+                emptyBody.text = "Actívalo en Ajustes › Privacidad › Medios y Apple Music › MusicVox. Mientras, puedes copiar canciones a la carpeta de MusicVox desde la app Archivos o desde Finder/iTunes (Compartir archivos)."
+            } else {
+                emptyTitle.text = "Aún no hay música"
+                emptyBody.text = "Sincroniza música desde Finder o iTunes, o copia archivos (MP3, M4A, FLAC, WAV…) a la carpeta de MusicVox en la app Archivos. Aparecen aquí solos."
+            }
+        }
+        if lib.isLoading && lib.tracks.isEmpty { spinner.startAnimating() } else { spinner.stopAnimating() }
+        table.isHidden = empty || mode == .albums
+        grid.isHidden = empty || mode != .albums
+        table.reloadData()
+        grid.reloadData()
+    }
+
+    // MARK: Búsqueda
+    func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) { reloadData() }
+    func searchBarSearchButtonClicked(_ searchBar: UISearchBar) { searchBar.resignFirstResponder() }
+
+    // MARK: Tabla (canciones y artistas)
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        mode == .songs ? songs.count : artists.count
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
+        if mode == .songs {
+            let t = songs[indexPath.row]
+            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+        } else {
+            let a = artists[indexPath.row], theme = Theme.current
+            cell.number.isHidden = true
+            cell.art.isHidden = false
+            cell.art.load(a.tracks.first, size: 44, fallback: a.name)
+            cell.title.text = a.name
+            cell.subtitle.text = "\(a.albumCount) \(a.albumCount == 1 ? "álbum" : "álbumes") · \(a.tracks.count) canciones"
+            cell.time.text = nil
+            cell.title.textColor = theme.fg
+            cell.subtitle.textColor = theme.fg2
+        }
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if mode == .songs {
+            PlayerEngine.shared.play(songs, startAt: indexPath.row)
+        } else {
+            let a = artists[indexPath.row]
+            navigationController?.pushViewController(TrackListViewController(title: a.name, subtitle: "Artista", tracks: a.tracks, numbered: false), animated: true)
+        }
+    }
+
+    // MARK: Cuadrícula (álbumes)
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { albums.count }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: AlbumCell.id, for: indexPath) as! AlbumCell
+        cell.configure(albums[indexPath.item], side: layout.itemSize.width)
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let a = albums[indexPath.item]
+        navigationController?.pushViewController(TrackListViewController(title: a.title, subtitle: a.artist, tracks: a.tracks, numbered: true), animated: true)
+    }
+}
+
+// MARK: - Álbum / artista
+
+final class TrackListViewController: ListScreen, UITableViewDataSource, UITableViewDelegate {
+    private let tracks: [Track]
+    private let heading: String
+    private let subheading: String
+    private let numbered: Bool
+    private lazy var table = styledTable()
+    private let art = ArtworkView(radius: 14)
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let infoLabel = UILabel()
+    private let playButton = PillButton(title: "Reproducir", height: 40)
+    private let shuffleButton = PillButton(title: "Aleatorio", height: 40)
+
+    init(title: String, subtitle: String, tracks: [Track], numbered: Bool) {
+        self.heading = title; self.subheading = subtitle; self.tracks = tracks; self.numbered = numbered
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        table.dataSource = self
+        table.delegate = self
+        view.addSubview(table)
+        let g = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            table.topAnchor.constraint(equalTo: view.topAnchor),
+            table.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: g.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+
+        titleLabel.text = heading; titleLabel.font = Fonts.body(22, .bold); titleLabel.numberOfLines = 2; titleLabel.textAlignment = .center
+        subtitleLabel.text = subheading; subtitleLabel.font = Fonts.body(16, .medium); subtitleLabel.textAlignment = .center
+        let total = tracks.reduce(0) { $0 + $1.duration }
+        let synced = tracks.filter { $0.isSynced }.count
+        let origin = synced == tracks.count ? "iTunes" : (synced == 0 ? "Archivos" : "iTunes y archivos")
+        infoLabel.text = "\(tracks.count) canciones · \(Int(total / 60)) min · \(origin)"
+        infoLabel.font = Fonts.body(12); infoLabel.textAlignment = .center
+        art.load(tracks.first, size: 220, fallback: heading)
+        playButton.isOn = true
+        playButton.addAction { [weak self] in guard let s = self else { return }; PlayerEngine.shared.play(s.tracks) }
+        shuffleButton.addAction { [weak self] in
+            guard let s = self, !s.tracks.isEmpty else { return }
+            PlayerEngine.shared.play(s.tracks, startAt: Int.random(in: 0..<s.tracks.count), shuffled: true)
+        }
+        let buttons = UIStackView(arrangedSubviews: [playButton, shuffleButton])
+        buttons.spacing = 12; buttons.distribution = .fillEqually
+        let header = UIStackView(arrangedSubviews: [art, titleLabel, subtitleLabel, infoLabel, buttons])
+        header.axis = .vertical; header.spacing = 6; header.alignment = .center
+        header.setCustomSpacing(16, after: art)
+        header.setCustomSpacing(14, after: infoLabel)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+        container.addSubview(header)
+        NSLayoutConstraint.activate([
+            art.widthAnchor.constraint(equalToConstant: 220), art.heightAnchor.constraint(equalToConstant: 220),
+            buttons.widthAnchor.constraint(equalToConstant: 280),
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+            header.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            header.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 20)
+        ])
+        table.tableHeaderView = container
+        NotificationCenter.default.addObserver(self, selector: #selector(playerChanged), name: PlayerEngine.changed, object: nil)
+        applyListTheme()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let h = table.tableHeaderView, h.frame.width != table.bounds.width {
+            h.frame.size.width = table.bounds.width
+            table.tableHeaderView = h
+        }
+    }
+
+    @objc private func playerChanged() { table.reloadData() }
+
+    override func applyListTheme() {
+        let theme = Theme.current
+        titleLabel.textColor = theme.fg
+        subtitleLabel.textColor = theme.accentText
+        infoLabel.textColor = theme.fg3
+        table.reloadData()
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { tracks.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
+        let t = tracks[indexPath.row]
+        cell.configure(t, showNumber: numbered, playing: PlayerEngine.shared.current === t)
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        PlayerEngine.shared.play(tracks, startAt: indexPath.row)
+    }
+}
+
+/// Navegación con barra transparente sobre el fondo STG.
+final class GlassNavigationController: UINavigationController {
+    override var childForStatusBarStyle: UIViewController? { topViewController }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationBar.setBackgroundImage(UIImage(), for: .default)
+        navigationBar.shadowImage = UIImage()
+        navigationBar.isTranslucent = true
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: Settings.changed, object: nil)
+        applyTheme()
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func applyTheme() {
+        navigationBar.tintColor = Theme.current.accentText
+        navigationBar.barStyle = Theme.current.dark ? .black : .default
+    }
+}

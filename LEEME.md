@@ -10,6 +10,12 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+### 0.2.0 · Biblioteca y reproductor
+- Fondos v2: Aurora, Nebulosa, Ondas, Cortina, Órbitas, Lava, Prisma y Núcleo, con las 7 paletas STG.
+- Biblioteca unificada: lo sincronizado desde iTunes/Finder + archivos en la carpeta de la app (Archivos). Vistas por canciones, álbumes (cuadrícula) y artistas, con buscador.
+- Reproductor: pantalla Reproduciendo, mini reproductor, aleatorio y repetir, pantalla bloqueada y Centro de control, música en segundo plano. Las canciones con DRM se tocan con el reproductor del sistema.
+- Inicio: resumen, aleatorio de toda la biblioteca y agregadas recientemente.
+
 ### 0.1.0 · Primera compilación
 - Fondo animado STG a pantalla completa (incluida la zona del notch) con las 7 paletas y las 8 animaciones de la tira LED.
 - Superficies de cristal, tema oscuro y claro.

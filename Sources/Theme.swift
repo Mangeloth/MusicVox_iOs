@@ -13,7 +13,7 @@ final class Settings {
     private init() {
         d.register(defaults: [
             "dark": true, "bgOn": true, "react": false, "level": 0.7,
-            "palette": "SUNSET", "animation": "WAVE", "lite": Settings.isLowEndDevice
+            "palette": "SUNSET", "animation": "AURORA", "lite": Settings.isLowEndDevice
         ])
     }
 
@@ -27,7 +27,7 @@ final class Settings {
         set { d.set(newValue.rawValue, forKey: "palette"); notify() }
     }
     var animation: STGAnimation {
-        get { STGAnimation(rawValue: d.string(forKey: "animation") ?? "") ?? .wave }
+        get { STGAnimation(rawValue: d.string(forKey: "animation") ?? "") ?? .aurora }
         set { d.set(newValue.rawValue, forKey: "animation"); notify() }
     }
 
