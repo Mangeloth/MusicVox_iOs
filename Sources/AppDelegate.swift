@@ -7,7 +7,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let w = UIWindow(frame: UIScreen.main.bounds)
         w.backgroundColor = Theme.current.base
-        w.rootViewController = MainTabBarController()
+        w.rootViewController = UIDevice.current.userInterfaceIdiom == .pad ? IPadRootViewController() : MainTabBarController()
         w.makeKeyAndVisible()
         window = w
         return true

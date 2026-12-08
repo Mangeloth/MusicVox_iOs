@@ -10,6 +10,14 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+### 1.3.0 · Versión pro para iPad
+- iPad en horizontal: barra lateral (biblioteca, listas, carrusel, estadísticas, ajustes), contenido al centro y panel de reproducción con «A continuación». El panel se oculta y queda una barra abajo. En vertical la barra lateral sale con «☰».
+- Álbum a dos columnas: portada grande y datos a la izquierda, canciones a la derecha.
+- Reproduciendo a pantalla completa: letra, cola o ecualizador a la derecha, y ecualizador siempre a la mano abajo.
+- Carrusel pro: portadas grandes, filtros (Álbumes, Artistas, Listas, Recientes), barra A–Z, mini reproductor y álbum que se abre como libro. Se abre desde la barra lateral, el botón «Carrusel» o pellizcando la cuadrícula de álbumes.
+- Atajos con teclado: espacio (pausa), ← → (canción), ⌘F (buscar), ⌘L (reproduciendo).
+- iPhone sin cambios.
+
 ### 1.2.1
 - «Volver a leer la biblioteca» ahora relee todo desde cero y avisa: cuántas canciones hay, cuántas nuevas y cuántas ya no están.
 

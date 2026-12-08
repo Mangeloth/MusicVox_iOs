@@ -186,11 +186,10 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         importButton.addAction { [weak self] in if let s = self { MusicImporter.shared.present(from: s) } }
         flowButton.setTitle("Carrusel", for: .normal)
         flowButton.titleLabel?.font = Fonts.body(15, .semibold)
-        flowButton.addAction { [weak self] in
-            let vc = CoverFlowViewController()
-            vc.showsClose = true
-            vc.modalPresentationStyle = .fullScreen
-            self?.present(vc, animated: true)
+        flowButton.addAction { [weak self] in self?.openCarousel() }
+        if let m = startMode, let mm = Mode(rawValue: m) { mode = mm }
+        if traitCollection.userInterfaceIdiom == .pad {
+            grid.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
         }
         titleLabel.font = Fonts.title(32)
         countLabel.font = Fonts.body(13)
@@ -287,6 +286,28 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
 
     @objc private func libraryChanged() { reloadData() }
     @objc private func playerChanged() { if mode == .songs { table.reloadData() } }
+
+    /// iPad: la barra lateral elige la vista (0 canciones, 1 álbumes, 2 artistas, 3 carpetas).
+    var startMode: Int?
+    func focusSearch() {
+        loadViewIfNeeded()
+        if mode != .songs { mode = .songs; segments.selectedSegmentIndex = 0; reloadData() }
+        search.becomeFirstResponder()
+    }
+    func openCarousel() {
+        let vc = CoverFlowViewController()
+        vc.showsClose = true
+        vc.modalPresentationStyle = .fullScreen
+        vc.modalTransitionStyle = .crossDissolve
+        present(vc, animated: true)
+    }
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        // Pellizco hacia afuera sobre los álbumes: se «abre» el carrusel.
+        if g.state == .changed, g.scale > 1.35, presentedViewController == nil {
+            g.isEnabled = false; g.isEnabled = true
+            openCarousel()
+        }
+    }
 
     override func applyListTheme() {
         let theme = Theme.current
@@ -465,9 +486,10 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         table.delegate = self
         view.addSubview(table)
         let g = view.safeAreaLayoutGuide
+        tableLeading = table.leadingAnchor.constraint(equalTo: g.leadingAnchor)
         NSLayoutConstraint.activate([
             table.topAnchor.constraint(equalTo: view.topAnchor),
-            table.leadingAnchor.constraint(equalTo: g.leadingAnchor),
+            tableLeading!,
             table.trailingAnchor.constraint(equalTo: g.trailingAnchor),
             table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
@@ -502,8 +524,12 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         header.translatesAutoresizingMaskIntoConstraints = false
         let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: headerEdit == nil ? 400 : 446))
         container.addSubview(header)
+        headerContainer = container
+        headerStack = header
+        artW = art.widthAnchor.constraint(equalToConstant: 220)
+        artH = art.heightAnchor.constraint(equalToConstant: 220)
         NSLayoutConstraint.activate([
-            art.widthAnchor.constraint(equalToConstant: 220), art.heightAnchor.constraint(equalToConstant: 220),
+            artW!, artH!,
             buttons.widthAnchor.constraint(equalToConstant: 280),
             header.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
             header.centerXAnchor.constraint(equalTo: container.centerXAnchor),
@@ -524,11 +550,36 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         navigationController?.setNavigationBarHidden(false, animated: animated)
     }
 
+    private var tableLeading: NSLayoutConstraint?
+    private var headerContainer: UIView?
+    private var headerStack: UIStackView?
+    private var artW: NSLayoutConstraint?, artH: NSLayoutConstraint?
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if let h = table.tableHeaderView, h.frame.width != table.bounds.width {
-            h.frame.size.width = table.bounds.width
-            table.tableHeaderView = h
+        guard let container = headerContainer else { return }
+        // iPad con espacio: portada y datos a la izquierda, canciones a la derecha.
+        let side = traitCollection.userInterfaceIdiom == .pad && view.bounds.width >= 640
+        let artSide: CGFloat = side ? 280 : 220
+        if artW?.constant != artSide { artW?.constant = artSide; artH?.constant = artSide }
+        if side {
+            if table.tableHeaderView === container { table.tableHeaderView = nil }
+            if container.superview !== view { view.addSubview(container) }
+            let w: CGFloat = 330
+            let h = (headerStack?.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).height ?? 440) + 16
+            let s = view.safeAreaInsets
+            container.frame = CGRect(x: s.left + 8, y: s.top + 4, width: w, height: h)
+            if tableLeading?.constant != w + 16 { tableLeading?.constant = w + 16 }
+        } else {
+            if tableLeading?.constant != 0 { tableLeading?.constant = 0 }
+            if table.tableHeaderView !== container {
+                container.removeFromSuperview()
+                container.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: headerEdit == nil ? 400 : 446)
+                table.tableHeaderView = container
+            } else if container.frame.width != table.bounds.width {
+                container.frame.size.width = table.bounds.width
+                table.tableHeaderView = container
+            }
         }
     }
 

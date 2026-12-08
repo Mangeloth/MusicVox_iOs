@@ -3,6 +3,8 @@ import AVKit
 
 /// Distribución tipo iPod clásico: la portada del centro de frente y las demás giradas en perspectiva.
 final class CoverFlowLayout: UICollectionViewFlowLayout {
+    /// iPad: portadas más grandes y más álbumes visibles a los lados.
+    var pro = false
     override init() {
         super.init()
         scrollDirection = .horizontal
@@ -13,8 +15,8 @@ final class CoverFlowLayout: UICollectionViewFlowLayout {
     override func prepare() {
         super.prepare()
         guard let cv = collectionView, cv.bounds.width > 0, cv.bounds.height > 0 else { return }
-        let side = min(cv.bounds.height * 0.62, cv.bounds.width * 0.42)
-        itemSize = CGSize(width: side * 0.55, height: side)
+        let side = pro ? min(cv.bounds.height * 0.66, cv.bounds.width * 0.34) : min(cv.bounds.height * 0.62, cv.bounds.width * 0.42)
+        itemSize = CGSize(width: side * (pro ? 0.36 : 0.55), height: side)
         let inset = (cv.bounds.width - itemSize.width) / 2
         sectionInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
     }
@@ -444,7 +446,17 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private let flipContainer = UIView()
     private let front = UIImageView()
     private let back = AlbumBackPanel()
+    private let book = AlbumBookPanel()
+    private var backView: UIView { pro ? book : back }
     private var flippedIndex: Int?
+    private let pro = UIDevice.current.userInterfaceIdiom == .pad
+    // iPad: filtros, barra A–Z y mini reproductor
+    private enum Kind: Int { case albums, artists, lists, recent }
+    private var kind: Kind = .albums
+    private var filterPills: [PillButton] = []
+    private let filters = UIStackView()
+    private let scrubber = AZScrubber()
+    private let mini = MiniPlayerView()
     private var animating = false
 
     // Reproductor horizontal
@@ -456,9 +468,9 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        albums = LibraryStore.shared.albums.sorted {
-            ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased())
-        }
+        layout.pro = pro
+        if pro { showsClose = true }
+        loadItems()
         background.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(background)
         collection.backgroundColor = .clear
@@ -489,8 +501,27 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         back.layer.shadowOpacity = 0
         back.flipButton.addAction { [weak self] in self?.closeAlbum() }
         back.onPick = { [weak self] i in self?.pick(i) }
+        book.isHidden = true
+        book.onClose = { [weak self] in self?.closeAlbum() }
+        book.onPick = { [weak self] i in self?.pick(i) }
+        book.onPlay = { [weak self] shuffled in
+            guard let self = self, let i = self.flippedIndex else { return }
+            let t = self.albums[i].tracks
+            guard !t.isEmpty else { return }
+            PlayerEngine.shared.play(t, startAt: shuffled ? Int.random(in: 0..<t.count) : 0, shuffled: shuffled)
+            self.closeAlbum { self.openProPlayer() }
+        }
+        book.onEdit = { [weak self] in
+            guard let self = self, let i = self.flippedIndex else { return }
+            let vc = AlbumMetadataViewController(tracks: self.albums[i].tracks)
+            let nav = GlassNavigationController(rootViewController: vc)
+            vc.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(self.dismissPresented))
+            nav.modalPresentationStyle = .formSheet
+            self.present(nav, animated: true)
+        }
         flipContainer.addSubview(front)
         flipContainer.addSubview(back)
+        flipContainer.addSubview(book)
         flipContainer.isHidden = true
         view.addSubview(flipContainer)
 
@@ -510,6 +541,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         view.addSubview(closeButton)
         nowPill.addAction { [weak self] in self?.showPlayer() }
         view.addSubview(nowPill)
+        if pro { setupPro() }
         let g = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: view.leadingAnchor), background.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -517,11 +549,11 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             player.leadingAnchor.constraint(equalTo: view.leadingAnchor), player.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             player.topAnchor.constraint(equalTo: view.topAnchor), player.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor), collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            collection.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
+            collection.topAnchor.constraint(equalTo: g.topAnchor, constant: pro ? 80 : 8),
             collection.bottomAnchor.constraint(equalTo: info.topAnchor, constant: -4),
             info.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
             info.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
-            info.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
+            info.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: pro ? -86 : -10),
             closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
             closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8),
             nowPill.topAnchor.constraint(equalTo: g.topAnchor, constant: 10),
@@ -556,8 +588,119 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         titleLabel.textColor = theme.fg
         artistLabel.textColor = theme.fg2
         closeButton.tintColor = theme.fg
-        nowPill.isHidden = PlayerEngine.shared.current == nil || isShowingPlayer || flippedIndex != nil
+        nowPill.isHidden = pro || PlayerEngine.shared.current == nil || isShowingPlayer || flippedIndex != nil
+        if pro {
+            mini.isHidden = PlayerEngine.shared.current == nil
+            titleLabel.font = Fonts.title(26)
+        }
     }
+
+    // MARK: iPad (carrusel pro)
+
+    private func loadItems() {
+        let lib = LibraryStore.shared
+        switch kind {
+        case .albums:
+            albums = lib.albums.sorted { ($0.artist.lowercased(), $0.title.lowercased()) < ($1.artist.lowercased(), $1.title.lowercased()) }
+        case .artists:
+            albums = lib.artists.sorted { $0.name.lowercased() < $1.name.lowercased() }.map { a in
+                let al = Album(key: "artist:" + a.name, title: a.name, artist: "\(a.tracks.count) \(a.tracks.count == 1 ? "canción" : "canciones")")
+                al.tracks = a.tracks
+                return al
+            }
+        case .lists:
+            albums = PlaylistStore.shared.smart.map { p in
+                let t = p.tracks(from: lib.tracks)
+                let al = Album(key: "list:" + p.name, title: p.name, artist: "Lista · \(t.count) canciones")
+                al.tracks = t
+                return al
+            }.filter { !$0.tracks.isEmpty }
+        case .recent:
+            let newest: (Album) -> Date = { $0.tracks.map { $0.dateAdded }.max() ?? .distantPast }
+            albums = Array(lib.albums.sorted { newest($0) > newest($1) }.prefix(150))
+        }
+    }
+
+    /// Letra con la que se ordena cada portada (artista en álbumes, nombre en lo demás).
+    private func sortLetter(_ a: Album) -> String {
+        let text = kind == .albums ? a.artist : a.title
+        let f = String(text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).prefix(1)).uppercased()
+        return f.rangeOfCharacter(from: .letters) == nil ? "#" : f
+    }
+
+    private func setupPro() {
+        for (i, t) in ["Álbumes", "Artistas", "Listas", "Recientes"].enumerated() {
+            let b = PillButton(title: t, height: 34)
+            b.isOn = i == 0
+            b.addAction { [weak self] in self?.setKind(Kind(rawValue: i)!) }
+            filterPills.append(b)
+            filters.addArrangedSubview(b)
+        }
+        filters.spacing = 8
+        filters.translatesAutoresizingMaskIntoConstraints = false
+        view.insertSubview(filters, belowSubview: dim)
+        scrubber.translatesAutoresizingMaskIntoConstraints = false
+        scrubber.onLetter = { [weak self] l in self?.jump(to: l) }
+        view.insertSubview(scrubber, belowSubview: dim)
+        mini.translatesAutoresizingMaskIntoConstraints = false
+        mini.onOpen = { [weak self] in self?.openProPlayer() }
+        view.insertSubview(mini, belowSubview: dim)
+        let g = view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            filters.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 14),
+            filters.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+            mini.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -18),
+            mini.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
+            mini.widthAnchor.constraint(equalToConstant: 320),
+            mini.heightAnchor.constraint(equalToConstant: 56),
+            scrubber.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 70),
+            scrubber.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -70),
+            scrubber.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -16),
+            scrubber.heightAnchor.constraint(equalToConstant: 52)
+        ])
+        closeButton.setImage(Icons.image { p in
+            p.move(to: CGPoint(x: 6, y: 6)); p.addLine(to: CGPoint(x: 18, y: 18))
+            p.move(to: CGPoint(x: 18, y: 6)); p.addLine(to: CGPoint(x: 6, y: 18))
+        }, for: .normal)
+        refreshScrubber()
+    }
+
+    private func setKind(_ k: Kind) {
+        guard k != kind, flippedIndex == nil else { return }
+        kind = k
+        for (i, b) in filterPills.enumerated() { b.isOn = i == k.rawValue }
+        loadItems()
+        centered = -1
+        collection.reloadData()
+        collection.setContentOffset(.zero, animated: false)
+        updateCentered()
+        refreshScrubber()
+    }
+
+    private func refreshScrubber() {
+        guard pro else { return }
+        scrubber.isHidden = kind == .recent || albums.count < 8
+        scrubber.available = Set(albums.map { sortLetter($0) })
+        if albums.indices.contains(centered) { scrubber.current = sortLetter(albums[centered]) }
+    }
+
+    private func jump(to letter: String) {
+        let order = AZScrubber.letters
+        guard let li = order.firstIndex(of: letter) else { return }
+        // Primera portada con esa letra, o la siguiente que exista.
+        let idx = albums.firstIndex { (order.firstIndex(of: sortLetter($0)) ?? 0) >= li } ?? max(albums.count - 1, 0)
+        collection.setContentOffset(CGPoint(x: CGFloat(idx) * layout.itemSize.width, y: 0), animated: false)
+        updateCentered()
+    }
+
+    private func openProPlayer() {
+        guard PlayerEngine.shared.current != nil, presentedViewController == nil else { return }
+        let vc = IPadNowPlayingViewController()
+        vc.modalPresentationStyle = .fullScreen
+        present(vc, animated: true)
+    }
+
+    @objc private func dismissPresented() { presentedViewController?.dismiss(animated: true) }
 
     private func updateCentered() {
         guard layout.itemSize.width > 0, !albums.isEmpty else { titleLabel.text = albums.isEmpty ? "Sin álbumes" : nil; return }
@@ -567,6 +710,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         centered = idx
         titleLabel.text = albums[idx].title
         artistLabel.text = albums[idx].artist
+        if pro { scrubber.current = sortLetter(albums[idx]) }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) { updateCentered() }
@@ -592,6 +736,10 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
 
     private func panelFrame() -> CGRect {
         let cf = collection.frame
+        if pro {
+            let w = min(640, view.bounds.width * 0.7), h = min(max(cf.height + 30, 400), view.bounds.height - 120, 470)
+            return CGRect(x: view.bounds.midX - w / 2, y: cf.midY - h / 2, width: w, height: h)
+        }
         let h = min(cf.height + 20, view.bounds.height - 24)
         let w = min(max(h * 1.12, 300), view.bounds.width * 0.46, 380)
         return CGRect(x: view.bounds.midX - w / 2, y: max(cf.midY - h / 2, 8), width: w, height: h)
@@ -600,6 +748,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private func layoutFlip() {
         front.frame = flipContainer.bounds
         back.frame = flipContainer.bounds
+        book.frame = flipContainer.bounds
     }
 
     private func coverFrame(_ i: Int) -> CGRect? {
@@ -613,8 +762,9 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         animating = true
         flippedIndex = i
         front.image = cell.art.image
-        back.show(albums[i], image: cell.art.image)
-        front.isHidden = false; back.isHidden = true
+        let a = albums[i]
+        if pro { book.show(a, image: cell.art.image, editable: kind == .albums || kind == .recent) } else { back.show(a, image: cell.art.image) }
+        front.isHidden = false; backView.isHidden = true
         flipContainer.frame = start
         layoutFlip()
         flipContainer.isHidden = false
@@ -634,7 +784,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
                 self.flipContainer.frame = target
                 self.layoutFlip()
                 self.front.isHidden = true
-                self.back.isHidden = false
+                self.backView.isHidden = false
             }) { _ in self.animating = false }
         }
     }
@@ -649,7 +799,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             self.flipContainer.frame = CGRect(x: cur.midX - side / 2, y: cur.midY - side / 2, width: side, height: side)
             self.layoutFlip()
             self.front.isHidden = false
-            self.back.isHidden = true
+            self.backView.isHidden = true
         }) { _ in
             UIView.animate(withDuration: 0.22, delay: 0, options: .curveEaseIn, animations: {
                 if let t = target { self.flipContainer.frame = t; self.layoutFlip() }
@@ -670,6 +820,10 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private func pick(_ row: Int) {
         guard let i = flippedIndex else { return }
         PlayerEngine.shared.play(albums[i].tracks, startAt: row)
+        if pro {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.closeAlbum { self?.openProPlayer() } }
+            return
+        }
         // Igual que el iPod: un momento después pasa a la pantalla de reproducción.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.closeAlbum { self?.showPlayer() }
@@ -705,4 +859,160 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             self.info.alpha = 1
         }) { _ in self.player.isHidden = true; self.themeChanged() }
     }
+}
+
+/// Barra A–Z del carrusel en iPad: arrastrar el dedo salta a esa letra.
+final class AZScrubber: UIControl {
+    static let letters = ["#"] + "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { String($0) }
+    var onLetter: ((String) -> Void)?
+    var available = Set<String>() { didSet { refresh() } }
+    var current = "" { didSet { if current != oldValue { refresh() } } }
+    private var labels: [UILabel] = []
+    private let track = UIView()
+    private let thumb = UIView()
+    private var last = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        track.layer.cornerRadius = 3
+        track.isUserInteractionEnabled = false
+        thumb.layer.cornerRadius = 9
+        thumb.isUserInteractionEnabled = false
+        addSubview(track); addSubview(thumb)
+        for l in AZScrubber.letters {
+            let lb = UILabel(); lb.text = l; lb.font = Fonts.body(12, .medium); lb.textAlignment = .center
+            addSubview(lb); labels.append(lb)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: Settings.changed, object: nil)
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        track.frame = CGRect(x: 0, y: 6, width: bounds.width, height: 6)
+        let step = bounds.width / CGFloat(labels.count)
+        for (i, l) in labels.enumerated() { l.frame = CGRect(x: CGFloat(i) * step, y: 22, width: step, height: 22) }
+        if let i = AZScrubber.letters.firstIndex(of: current) {
+            thumb.frame = CGRect(x: (CGFloat(i) + 0.5) * step - 26, y: 0, width: 52, height: 18)
+            thumb.isHidden = false
+        } else { thumb.isHidden = true }
+    }
+
+    @objc private func refresh() {
+        let theme = Theme.current
+        track.backgroundColor = theme.track
+        thumb.backgroundColor = theme.fg2
+        for (i, l) in labels.enumerated() {
+            let letter = AZScrubber.letters[i]
+            l.textColor = letter == current ? theme.accentText : (available.contains(letter) ? theme.fg2 : theme.fg3.withAlphaComponent(0.4))
+            l.font = Fonts.body(12, letter == current ? .bold : .medium)
+        }
+        setNeedsLayout()
+    }
+
+    private func pick(_ t: UITouch) {
+        let x = max(0, min(bounds.width - 1, t.location(in: self).x))
+        let i = Int(x / (bounds.width / CGFloat(AZScrubber.letters.count)))
+        let l = AZScrubber.letters[min(i, AZScrubber.letters.count - 1)]
+        if l != last { last = l; current = l; onLetter?(l) }
+    }
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { last = ""; pick(touch); return true }
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool { pick(touch); return true }
+}
+
+/// Álbum abierto «como libro» en el carrusel del iPad: datos a la izquierda, canciones a la derecha.
+final class AlbumBookPanel: GlassView, UITableViewDataSource, UITableViewDelegate {
+    private let art = UIImageView()
+    private let title = UILabel(), artist = UILabel(), info = UILabel()
+    private let play = PillButton(title: "Reproducir", height: 36)
+    private let shuffle = PillButton(title: "Aleatorio", height: 36)
+    private let edit = UIButton(type: .system)
+    private let flip = iconButton(Icons.flipBack, size: 36)
+    private let divider = UIView()
+    private let table = UITableView(frame: .zero, style: .plain)
+    private var tracks: [Track] = []
+    var onPick: ((Int) -> Void)?
+    var onPlay: ((Bool) -> Void)?
+    var onEdit: (() -> Void)?
+    var onClose: (() -> Void)?
+
+    init() {
+        super.init(cornerRadius: 18)
+        art.contentMode = .scaleAspectFill; art.clipsToBounds = true; art.layer.cornerRadius = 10
+        title.font = Fonts.body(18, .bold); title.numberOfLines = 2
+        artist.font = Fonts.body(13, .semibold)
+        info.font = Fonts.body(11); info.numberOfLines = 2
+        play.isOn = true
+        play.addAction { [weak self] in self?.onPlay?(false) }
+        shuffle.addAction { [weak self] in self?.onPlay?(true) }
+        edit.setTitle("✎ Editar datos", for: .normal)
+        edit.titleLabel?.font = Fonts.body(13, .semibold)
+        edit.addAction { [weak self] in self?.onEdit?() }
+        flip.addAction { [weak self] in self?.onClose?() }
+        table.backgroundColor = .clear
+        table.separatorStyle = .none
+        table.rowHeight = 32
+        table.dataSource = self; table.delegate = self
+        table.register(FlipTrackCell.self, forCellReuseIdentifier: "f")
+        table.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        for v in [art, title, artist, info, play, shuffle, edit, flip, divider, table] as [UIView] { contentView.addSubview(v) }
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: PlayerEngine.changed, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let b = contentView.bounds
+        let lw: CGFloat = min(240, b.width * 0.4)
+        let side = min(lw - 40, b.height * 0.42)
+        art.frame = CGRect(x: 20, y: 20, width: side, height: side)
+        flip.frame = CGRect(x: lw - 44, y: 12, width: 36, height: 36)
+        var y = art.frame.maxY + 10
+        for (l, h) in [(title, CGFloat(46)), (artist, CGFloat(18)), (info, CGFloat(30))] {
+            let fit = l.sizeThatFits(CGSize(width: lw - 40, height: h)).height
+            l.frame = CGRect(x: 20, y: y, width: lw - 40, height: min(fit, h)); y = l.frame.maxY + 3
+        }
+        edit.frame = CGRect(x: 20, y: b.height - 40, width: lw - 40, height: 28)
+        shuffle.frame = CGRect(x: 20, y: edit.isHidden ? b.height - 56 : edit.frame.minY - 44, width: lw - 40, height: 36)
+        play.frame = CGRect(x: 20, y: shuffle.frame.minY - 44, width: lw - 40, height: 36)
+        divider.frame = CGRect(x: lw, y: 0, width: 1 / UIScreen.main.scale, height: b.height)
+        table.frame = CGRect(x: lw + 6, y: 0, width: b.width - lw - 12, height: b.height)
+    }
+
+    func show(_ album: Album, image: UIImage?, editable: Bool) {
+        tracks = album.tracks
+        art.image = image
+        title.text = album.title
+        artist.text = album.artist
+        let n = tracks.count
+        let year = tracks.map { $0.year }.first { $0 > 0 }
+        let genre = tracks.first?.genre.nonEmpty
+        let mins = Int(tracks.reduce(0) { $0 + $1.duration } / 60)
+        info.text = [genre, year.map { "\($0)" }, "\(n) \(n == 1 ? "canción" : "canciones")", "\(mins) min"].compactMap { $0 }.joined(separator: " · ")
+        edit.isHidden = !editable
+        let theme = Theme.current
+        title.textColor = theme.fg; artist.textColor = theme.accentText; info.textColor = theme.fg2
+        edit.tintColor = theme.fg2; flip.tintColor = theme.fg2
+        divider.backgroundColor = theme.line
+        table.reloadData()
+        setNeedsLayout()
+        if let cur = PlayerEngine.shared.current, let i = tracks.firstIndex(where: { $0.id == cur.id }) {
+            layoutIfNeeded()
+            table.scrollToRow(at: IndexPath(row: i, section: 0), at: .middle, animated: false)
+        } else if !tracks.isEmpty {
+            table.setContentOffset(CGPoint(x: 0, y: -table.contentInset.top), animated: false)
+        }
+    }
+
+    @objc private func reload() { table.reloadData() }
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { tracks.count }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let c = tableView.dequeueReusableCell(withIdentifier: "f", for: indexPath) as! FlipTrackCell
+        let t = tracks[indexPath.row]
+        c.configure(t, n: indexPath.row + 1, playing: PlayerEngine.shared.current?.id == t.id)
+        return c
+    }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { onPick?(indexPath.row) }
 }

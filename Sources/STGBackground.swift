@@ -87,6 +87,14 @@ final class STGBackgroundView: UIView {
 
     deinit { link?.invalidate(); NotificationCenter.default.removeObserver(self) }
 
+    /// En iPad, las pantallas dentro de la columna central no pintan su propio fondo:
+    /// lo pone una sola vez la pantalla principal detrás de las tres columnas.
+    private var embedded: Bool {
+        var v = superview
+        while let s = v { if s is EmbeddedContentView { return true }; v = s.superview }
+        return false
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { link?.invalidate(); link = nil } else { settingsChanged() }
@@ -109,7 +117,9 @@ final class STGBackgroundView: UIView {
                        b.withAlphaComponent(theme.dark ? 0.10 : 0.2).cgColor,
                        b.withAlphaComponent(theme.dark ? 0.50 : 0.6).cgColor]
         veil.locations = [0, 0.45, 1]
-        let animate = s.backgroundOn && window != nil
+        let hide = window != nil && embedded
+        isHidden = hide
+        let animate = s.backgroundOn && window != nil && !hide
         if animate && link == nil {
             let l = CADisplayLink(target: self, selector: #selector(tick))
             l.add(to: .main, forMode: .common)
@@ -300,3 +310,6 @@ final class STGBackgroundView: UIView {
         return out
     }
 }
+
+/// Contenedor cuyas pantallas internas no dibujan fondo propio (iPad).
+class EmbeddedContentView: UIView {}
