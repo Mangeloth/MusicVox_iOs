@@ -181,7 +181,10 @@ final class LibraryStore {
     @objc private func externalChange() { reload() }
 
     /// Pide permiso (si hace falta) y vuelve a leer todo.
-    func reload() {
+    private var reloadCallbacks: [() -> Void] = []
+
+    func reload(completion: (() -> Void)? = nil) {
+        if let c = completion { reloadCallbacks.append(c) }
         if isLoading { reloadPending = true; return }
         isLoading = true
         post()
@@ -212,7 +215,10 @@ final class LibraryStore {
                 self.artists = artists
                 self.isLoading = false
                 self.post()
-                if self.reloadPending { self.reloadPending = false; self.reload() }
+                if self.reloadPending { self.reloadPending = false; self.reload(); return }
+                let cbs = self.reloadCallbacks
+                self.reloadCallbacks.removeAll()
+                cbs.forEach { $0() }
             }
         }
     }

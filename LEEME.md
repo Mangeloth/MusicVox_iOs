@@ -10,6 +10,9 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+### 1.2.1
+- «Volver a leer la biblioteca» ahora relee todo desde cero y avisa: cuántas canciones hay, cuántas nuevas y cuántas ya no están.
+
 ### 1.2.0 · Todas las fuentes de carátulas
 - Búsqueda en Deezer, iTunes en 8 países, MusicBrainz (Cover Art Archive) y, con clave gratis, Discogs y Last.fm (Ajustes › Fuentes de carátulas).
 - Paso 3 · Carátula: Fotos, Cámara (con recorte cuadrado), Archivos, Pegar (imagen o enlace copiado), «De una canción» (la que trae incrustada) y «Buscar imagen en Google».

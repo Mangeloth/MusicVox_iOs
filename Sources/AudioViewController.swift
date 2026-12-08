@@ -223,7 +223,23 @@ final class SettingsViewController: BaseViewController {
         let (r0, t0, d0) = menuRow("Importar canciones", "Desde Archivos, iCloud Drive o USB") { [weak self] in if let s = self { MusicImporter.shared.present(from: s) } }
         titles.append(t0); details.append(d0)
         maint.addArrangedSubview(r0)
-        let (r1, t1, d1) = menuRow("Volver a leer la biblioteca", "Si agregaste música y no aparece") { LibraryStore.shared.reload() }
+        let (r1, t1, d1) = menuRow("Volver a leer la biblioteca", "Si agregaste música y no aparece") { [weak self] in
+            let lib = LibraryStore.shared
+            let before = Set(lib.tracks.map { $0.id })
+            self?.toast("Leyendo tu biblioteca…")
+            // Relee todo desde cero, también los archivos ya conocidos.
+            lib.invalidateFileCache()
+            lib.reload {
+                let after = Set(lib.tracks.map { $0.id })
+                let added = after.subtracting(before).count, removed = before.subtracting(after).count
+                var msg = "Listo: \(after.count) canciones"
+                if added > 0 { msg += " · \(added) nuevas" }
+                if removed > 0 { msg += " · \(removed) ya no están" }
+                if added == 0 && removed == 0 { msg += " · sin cambios" }
+                if lib.syncedDenied { msg += ". Falta el permiso de Música en Ajustes de iOS." }
+                self?.toast(msg)
+            }
+        }
         let (r2, t2, d2) = menuRow("Borrar caché de audio", "Copias temporales de canciones de iTunes") { [weak self] in
             AudioFileResolver.shared.clearCache()
             self?.toast("Caché borrada")
@@ -264,24 +280,35 @@ final class SettingsViewController: BaseViewController {
 extension UIViewController {
     /// Aviso breve en la parte baja de la pantalla.
     func toast(_ text: String) {
+        // Un aviso a la vez: el nuevo reemplaza al anterior.
+        view.subviews.filter { $0.tag == 9191 }.forEach { $0.removeFromSuperview() }
+        let box = UIView()
+        box.tag = 9191
+        box.backgroundColor = Theme.accent
+        box.layer.cornerRadius = 16
+        box.translatesAutoresizingMaskIntoConstraints = false
         let l = UILabel()
-        l.text = "  \(text)  "
+        l.text = text
         l.font = Fonts.body(14, .semibold)
         l.textColor = UIColor(hex: 0x0B0B0D)
-        l.backgroundColor = Theme.accent
-        l.layer.cornerRadius = 16
-        l.clipsToBounds = true
+        l.numberOfLines = 0
         l.textAlignment = .center
         l.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(l)
+        box.addSubview(l)
+        view.addSubview(box)
         NSLayoutConstraint.activate([
-            l.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            l.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
-            l.heightAnchor.constraint(equalToConstant: 32)
+            l.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 14),
+            l.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -14),
+            l.topAnchor.constraint(equalTo: box.topAnchor, constant: 7),
+            l.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -7),
+            box.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            box.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            box.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24)
         ])
-        l.alpha = 0
-        UIView.animate(withDuration: 0.2, animations: { l.alpha = 1 }) { _ in
-            UIView.animate(withDuration: 0.3, delay: 1.6, options: [], animations: { l.alpha = 0 }) { _ in l.removeFromSuperview() }
+        box.alpha = 0
+        let wait = min(1.6 + Double(text.count) * 0.03, 4.5)
+        UIView.animate(withDuration: 0.2, animations: { box.alpha = 1 }) { _ in
+            UIView.animate(withDuration: 0.3, delay: wait, options: [], animations: { box.alpha = 0 }) { _ in box.removeFromSuperview() }
         }
     }
 }
