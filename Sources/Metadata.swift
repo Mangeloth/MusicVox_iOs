@@ -112,11 +112,18 @@ final class MetadataStore {
     }
 }
 
-// MARK: - Búsqueda en internet (Deezer e iTunes)
+// MARK: - Búsqueda en internet (Deezer, iTunes, MusicBrainz, Discogs y Last.fm)
 
 struct AlbumCandidate {
-    enum Source: String { case deezer = "Deezer", itunes = "iTunes" }
+    enum Source: String { case deezer = "Deezer", itunes = "iTunes", musicbrainz = "MusicBrainz", discogs = "Discogs", lastfm = "Last.fm" }
     let source: Source
+    /// País de la tienda de iTunes en la que apareció (solo iTunes).
+    var region = ""
+    var sourceLabel: String { region.isEmpty ? source.rawValue : "\(source.rawValue) \(region.uppercased())" }
+    /// Qué tan seguido trae carátula esta fuente (para desempatar).
+    var coverTrust: Int {
+        switch source { case .itunes, .deezer: return 3; case .discogs: return 2; case .lastfm, .musicbrainz: return 1 }
+    }
     let id: String
     let title: String
     let artist: String
@@ -162,55 +169,193 @@ enum MetaSearch {
         return c?.url
     }
 
-    /// Busca en Deezer e iTunes y ordena por parecido con lo que se busca.
+    // Claves opcionales (Ajustes › Fuentes de carátulas).
+    static var discogsToken: String {
+        get { UserDefaults.standard.string(forKey: "discogsToken") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "discogsToken") }
+    }
+    static var lastfmKey: String {
+        get { UserDefaults.standard.string(forKey: "lastfmKey") ?? "" }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "lastfmKey") }
+    }
+    /// Tiendas de iTunes donde buscar además de la del equipo.
+    static let itunesCountries = ["mx", "us", "es", "gb", "jp", "br", "ar", "de"]
+
+    private static func clean(_ artist: String) -> String { artist == "Artista desconocido" ? "" : artist }
+
+    /// Busca en todas las fuentes a la vez y ordena por parecido con lo que se busca.
     static func searchAlbums(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
         var results: [AlbumCandidate] = []
+        let lock = NSLock()
         let group = DispatchGroup()
-        group.enter()
-        deezer(album: album, artist: artist) { results += $0; group.leave() }
-        group.enter()
-        itunes(album: album, artist: artist) { results += $0; group.leave() }
+        let add: ([AlbumCandidate]) -> Void = { list in lock.lock(); results += list; lock.unlock(); group.leave() }
+        group.enter(); deezer(album: album, artist: artist, completion: add)
+        group.enter(); itunesAll(album: album, artist: artist, completion: add)
+        group.enter(); musicbrainz(album: album, artist: artist, completion: add)
+        if !discogsToken.isEmpty { group.enter(); discogs(album: album, artist: artist, completion: add) }
+        if !lastfmKey.isEmpty { group.enter(); lastfm(album: album, artist: artist, completion: add) }
         group.notify(queue: .main) {
             let scored = results.map { c -> AlbumCandidate in
                 var c = c
                 c.score = Similarity.score(album: album, artist: artist, candidate: c)
                 return c
             }
-            completion(scored.sorted { $0.score > $1.score })
+            completion(scored.sorted { abs($0.score - $1.score) < 0.02 ? $0.coverTrust > $1.coverTrust : $0.score > $1.score })
         }
     }
 
     static func deezer(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
-        let q = artist.isEmpty || artist == "Artista desconocido" ? album : "artist:\"\(artist)\" album:\"\(album)\""
+        let artist = clean(artist)
+        let q = artist.isEmpty ? album : "artist:\"\(artist)\" album:\"\(album)\""
         guard let u = url("https://api.deezer.com/search/album", ["q": q, "limit": "10"]) else { completion([]); return }
         json(u) { obj in
             let data = (obj as? [String: Any])?["data"] as? [[String: Any]] ?? []
-            completion(data.compactMap { d in
+            let list: [AlbumCandidate] = data.compactMap { d in
                 guard let id = d["id"] else { return nil }
                 return AlbumCandidate(source: .deezer, id: "\(id)", title: d["title"] as? String ?? "",
                                       artist: (d["artist"] as? [String: Any])?["name"] as? String ?? "",
                                       year: 0, genre: "", trackCount: d["nb_tracks"] as? Int ?? 0,
                                       thumbURL: (d["cover_medium"] as? String).flatMap(URL.init(string:)),
                                       coverURL: ((d["cover_xl"] as? String) ?? (d["cover_big"] as? String)).flatMap(URL.init(string:)))
-            })
+            }
+            if list.isEmpty && !artist.isEmpty {
+                // Segundo intento, búsqueda libre (encuentra títulos escritos distinto).
+                guard let u2 = url("https://api.deezer.com/search/album", ["q": "\(artist) \(album)", "limit": "10"]) else { completion([]); return }
+                json(u2) { obj in
+                    let data = (obj as? [String: Any])?["data"] as? [[String: Any]] ?? []
+                    completion(data.compactMap { d in
+                        guard let id = d["id"] else { return nil }
+                        return AlbumCandidate(source: .deezer, id: "\(id)", title: d["title"] as? String ?? "",
+                                              artist: (d["artist"] as? [String: Any])?["name"] as? String ?? "",
+                                              year: 0, genre: "", trackCount: d["nb_tracks"] as? Int ?? 0,
+                                              thumbURL: (d["cover_medium"] as? String).flatMap(URL.init(string:)),
+                                              coverURL: ((d["cover_xl"] as? String) ?? (d["cover_big"] as? String)).flatMap(URL.init(string:)))
+                    })
+                }
+                return
+            }
+            completion(list)
         }
     }
 
-    static func itunes(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
-        let term = artist == "Artista desconocido" ? album : "\(artist) \(album)"
-        let country = Locale.current.regionCode?.lowercased() ?? "mx"
-        guard let u = url("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "10", "country": country]) else { completion([]); return }
+    /// iTunes en varias tiendas (muchos discos solo existen en un país). Quita repetidos.
+    static func itunesAll(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
+        var countries = itunesCountries
+        if let local = Locale.current.regionCode?.lowercased(), !countries.contains(local) { countries.insert(local, at: 0) }
+        var all: [AlbumCandidate] = []
+        let lock = NSLock()
+        let group = DispatchGroup()
+        for c in countries {
+            group.enter()
+            itunes(album: album, artist: artist, country: c) { list in lock.lock(); all += list; lock.unlock(); group.leave() }
+        }
+        group.notify(queue: .main) {
+            var seen = Set<String>(), out: [AlbumCandidate] = []
+            for c in all where !seen.contains(c.id) { seen.insert(c.id); out.append(c) }
+            completion(out)
+        }
+    }
+
+    static func itunes(album: String, artist: String, country: String, completion: @escaping ([AlbumCandidate]) -> Void) {
+        let artist = clean(artist)
+        let term = artist.isEmpty ? album : "\(artist) \(album)"
+        guard let u = url("https://itunes.apple.com/search", ["term": term, "entity": "album", "limit": "8", "country": country]) else { completion([]); return }
         json(u) { obj in
             let data = (obj as? [String: Any])?["results"] as? [[String: Any]] ?? []
             completion(data.compactMap { d in
                 guard let id = d["collectionId"] else { return nil }
                 let thumb = d["artworkUrl100"] as? String
-                return AlbumCandidate(source: .itunes, id: "\(id)", title: d["collectionName"] as? String ?? "",
-                                      artist: d["artistName"] as? String ?? "",
-                                      year: Int(String((d["releaseDate"] as? String ?? "").prefix(4))) ?? 0,
-                                      genre: d["primaryGenreName"] as? String ?? "", trackCount: d["trackCount"] as? Int ?? 0,
-                                      thumbURL: thumb.flatMap(URL.init(string:)),
-                                      coverURL: thumb.map { $0.replacingOccurrences(of: "100x100bb", with: "1200x1200bb") }.flatMap(URL.init(string:)))
+                var c = AlbumCandidate(source: .itunes, id: "\(id)", title: d["collectionName"] as? String ?? "",
+                                       artist: d["artistName"] as? String ?? "",
+                                       year: Int(String((d["releaseDate"] as? String ?? "").prefix(4))) ?? 0,
+                                       genre: d["primaryGenreName"] as? String ?? "", trackCount: d["trackCount"] as? Int ?? 0,
+                                       thumbURL: thumb.flatMap(URL.init(string:)),
+                                       coverURL: thumb.map { $0.replacingOccurrences(of: "100x100bb", with: "1200x1200bb") }.flatMap(URL.init(string:)))
+                c.region = country
+                return c
+            })
+        }
+    }
+
+    // MusicBrainz pide como máximo una consulta por segundo: se forman en fila.
+    private static var mbNext = Date.distantPast
+    private static let mbLock = NSLock()
+    private static func mbJSON(_ u: URL, completion: @escaping (Any?) -> Void) {
+        mbLock.lock()
+        let start = max(Date(), mbNext)
+        mbNext = start.addingTimeInterval(1.1)
+        mbLock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(start.timeIntervalSinceNow, 0)) { json(u, completion: completion) }
+    }
+
+    private static func luceneEscape(_ s: String) -> String {
+        var out = ""
+        for ch in s { if "+-&|!(){}[]^\"~*?:\\/".contains(ch) { out.append("\\") }; out.append(ch) }
+        return out
+    }
+
+    static func musicbrainz(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
+        let artist = clean(artist)
+        var q = "releasegroup:\"\(luceneEscape(album))\""
+        if !artist.isEmpty { q += " AND artist:\"\(luceneEscape(artist))\"" }
+        guard let u = url("https://musicbrainz.org/ws/2/release-group/", ["query": q, "fmt": "json", "limit": "8"]) else { completion([]); return }
+        mbJSON(u) { obj in
+            let data = (obj as? [String: Any])?["release-groups"] as? [[String: Any]] ?? []
+            completion(data.compactMap { d in
+                guard let id = d["id"] as? String else { return nil }
+                let credit = (d["artist-credit"] as? [[String: Any]])?.map { ($0["name"] as? String ?? "") + ($0["joinphrase"] as? String ?? "") }.joined() ?? ""
+                return AlbumCandidate(source: .musicbrainz, id: id, title: d["title"] as? String ?? "", artist: credit,
+                                      year: Int(String((d["first-release-date"] as? String ?? "").prefix(4))) ?? 0,
+                                      genre: "", trackCount: 0,
+                                      thumbURL: URL(string: "https://coverartarchive.org/release-group/\(id)/front-250"),
+                                      coverURL: URL(string: "https://coverartarchive.org/release-group/\(id)/front-1200"))
+            })
+        }
+    }
+
+    static func discogs(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
+        let artist = clean(artist)
+        var q = ["release_title": album, "type": "release", "per_page": "10", "token": discogsToken]
+        if !artist.isEmpty { q["artist"] = artist }
+        guard let u = url("https://api.discogs.com/database/search", q) else { completion([]); return }
+        json(u) { obj in
+            let data = (obj as? [String: Any])?["results"] as? [[String: Any]] ?? []
+            completion(data.compactMap { d in
+                guard let id = d["id"] else { return nil }
+                let full = d["title"] as? String ?? ""
+                var a = artist, t = full
+                if let r = full.range(of: " - ") { a = String(full[..<r.lowerBound]); t = String(full[r.upperBound...]) }
+                // Discogs agrega «(2)» a artistas con nombre repetido.
+                if let r = a.range(of: " \\(\\d+\\)$", options: .regularExpression) { a.removeSubrange(r) }
+                let cover = (d["cover_image"] as? String).flatMap(URL.init(string:))
+                guard let c = cover, !c.absoluteString.contains("spacer.gif") else { return nil }
+                return AlbumCandidate(source: .discogs, id: "\(id)", title: t, artist: a,
+                                      year: Int(d["year"] as? String ?? "") ?? 0,
+                                      genre: (d["style"] as? [String])?.first ?? (d["genre"] as? [String])?.first ?? "",
+                                      trackCount: 0,
+                                      thumbURL: (d["thumb"] as? String).flatMap(URL.init(string:)) ?? c, coverURL: c)
+            })
+        }
+    }
+
+    private static func lastfmImage(_ images: [[String: Any]]?) -> String? {
+        let list = images ?? []
+        let url = (list.first { $0["size"] as? String == "extralarge" } ?? list.last)?["#text"] as? String
+        guard let u = url, !u.isEmpty, !u.contains("2a96cbd8b46e442fc41c2b86b821562f") else { return nil }
+        return u
+    }
+
+    static func lastfm(album: String, artist: String, completion: @escaping ([AlbumCandidate]) -> Void) {
+        let artist = clean(artist)
+        guard let u = url("https://ws.audioscrobbler.com/2.0/", ["method": "album.search", "album": artist.isEmpty ? album : "\(artist) \(album)",
+                                                              "api_key": lastfmKey, "format": "json", "limit": "10"]) else { completion([]); return }
+        json(u) { obj in
+            let data = (((obj as? [String: Any])?["results"] as? [String: Any])?["albummatches"] as? [String: Any])?["album"] as? [[String: Any]] ?? []
+            completion(data.compactMap { d in
+                guard let img = lastfmImage(d["image"] as? [[String: Any]]) else { return nil }
+                let name = d["name"] as? String ?? "", art = d["artist"] as? String ?? ""
+                return AlbumCandidate(source: .lastfm, id: art + "\u{1F}" + name, title: name, artist: art, year: 0, genre: "", trackCount: 0,
+                                      thumbURL: URL(string: img), coverURL: URL(string: img.replacingOccurrences(of: "/300x300/", with: "/")))
             })
         }
     }
@@ -236,14 +381,55 @@ enum MetaSearch {
                 }
                 completion(AlbumDetails(genre: c.genre, year: c.year, tracks: tracks))
             }
+        case .musicbrainz:
+            guard let u = url("https://musicbrainz.org/ws/2/release", ["release-group": c.id, "inc": "recordings+genres", "fmt": "json", "limit": "1"]) else {
+                completion(AlbumDetails(genre: "", year: c.year, tracks: [])); return
+            }
+            mbJSON(u) { obj in
+                let rel = ((obj as? [String: Any])?["releases"] as? [[String: Any]])?.first ?? [:]
+                let genre = ((rel["genres"] as? [[String: Any]])?.first?["name"] as? String)?.capitalized ?? ""
+                var tracks: [(disc: Int, number: Int, title: String)] = []
+                for (di, m) in ((rel["media"] as? [[String: Any]]) ?? []).enumerated() {
+                    for t in (m["tracks"] as? [[String: Any]]) ?? [] {
+                        tracks.append((disc: m["position"] as? Int ?? di + 1, number: t["position"] as? Int ?? 0, title: t["title"] as? String ?? ""))
+                    }
+                }
+                completion(AlbumDetails(genre: genre, year: c.year, tracks: tracks))
+            }
+        case .discogs:
+            guard let u = url("https://api.discogs.com/releases/\(c.id)", ["token": discogsToken]) else { completion(AlbumDetails(genre: c.genre, year: c.year, tracks: [])); return }
+            json(u) { obj in
+                let d = obj as? [String: Any] ?? [:]
+                var n = 0
+                let tracks = ((d["tracklist"] as? [[String: Any]]) ?? []).filter { ($0["type_"] as? String ?? "track") == "track" }.map { t -> (disc: Int, number: Int, title: String) in
+                    n += 1
+                    return (disc: 1, number: n, title: t["title"] as? String ?? "")
+                }
+                let year = d["year"] as? Int ?? c.year
+                completion(AlbumDetails(genre: c.genre, year: year, tracks: tracks))
+            }
+        case .lastfm:
+            guard let u = url("https://ws.audioscrobbler.com/2.0/", ["method": "album.getinfo", "artist": c.artist, "album": c.title,
+                                                                  "api_key": lastfmKey, "format": "json"]) else { completion(AlbumDetails(genre: "", year: 0, tracks: [])); return }
+            json(u) { obj in
+                let a = (obj as? [String: Any])?["album"] as? [String: Any] ?? [:]
+                let genre = (((a["tags"] as? [String: Any])?["tag"] as? [[String: Any]])?.first?["name"] as? String)?.capitalized ?? ""
+                var list = (a["tracks"] as? [String: Any])?["track"] as? [[String: Any]] ?? []
+                if list.isEmpty, let one = (a["tracks"] as? [String: Any])?["track"] as? [String: Any] { list = [one] }
+                let tracks = list.enumerated().map { (i, t) in
+                    (disc: 1, number: ((t["@attr"] as? [String: Any])?["rank"] as? Int) ?? i + 1, title: t["name"] as? String ?? "")
+                }
+                completion(AlbumDetails(genre: genre, year: 0, tracks: tracks))
+            }
         }
     }
 
     /// Aplica un resultado a un álbum de la biblioteca: datos del álbum, carátula y números de pista que falten.
     /// Solo la carátula del resultado, sin tocar los datos.
     static func applyCover(_ c: AlbumCandidate, to tracks: [Track], completion: @escaping (Bool) -> Void) {
-        guard let cover = c.coverURL ?? c.thumbURL else { completion(false); return }
-        image(cover) { img in
+        let urls = [c.coverURL, c.thumbURL].compactMap { $0 }
+        guard !urls.isEmpty else { completion(false); return }
+        firstImage(urls) { img in
             guard let img = img else { completion(false); return }
             MetadataStore.shared.setCover(img, for: tracks)
             LibraryStore.shared.regroup()
@@ -251,7 +437,15 @@ enum MetaSearch {
         }
     }
 
-    static func apply(_ c: AlbumCandidate, to tracks: [Track], completion: @escaping (Bool) -> Void) {
+    /// Descarga la primera carátula que exista de la lista (salta las que no tengan imagen).
+    static func firstImage(_ urls: [URL], completion: @escaping (UIImage?) -> Void) {
+        guard let u = urls.first else { completion(nil); return }
+        image(u) { img in
+            if let img = img, img.size.width >= 100 { completion(img) } else { firstImage(Array(urls.dropFirst()), completion: completion) }
+        }
+    }
+
+    static func apply(_ c: AlbumCandidate, to tracks: [Track], coverFallbacks: [AlbumCandidate] = [], completion: @escaping (Bool) -> Void) {
         details(c) { det in
             MetadataStore.shared.update(tracks) { o, t in
                 o.album = c.title
@@ -265,8 +459,9 @@ enum MetaSearch {
                     o.trackNumber = m.number
                 }
             }
-            guard let cover = c.coverURL else { LibraryStore.shared.regroup(); completion(true); return }
-            image(cover) { img in
+            let urls = ([c] + coverFallbacks).compactMap { $0.coverURL }
+            guard !urls.isEmpty else { LibraryStore.shared.regroup(); completion(true); return }
+            firstImage(urls) { img in
                 if let img = img { MetadataStore.shared.setCover(img, for: tracks) }
                 LibraryStore.shared.regroup()
                 completion(true)

@@ -206,6 +206,7 @@ final class SettingsViewController: BaseViewController {
             ("Apariencia", "Tema, fondo animado, paleta y modo ligero", { AppearanceViewController() }),
             ("Audio", "Ecualizador, fundido, volumen parejo, velocidad y temporizador", { AudioViewController() }),
             ("Completar biblioteca", "Buscar carátulas y datos faltantes en internet", { BulkMetadataViewController() }),
+            ("Fuentes de carátulas", "Deezer, iTunes, MusicBrainz, Discogs y Last.fm", { CoverSourcesViewController() }),
             ("Estadísticas", "Lo que más escuchas y cuánto tiempo", { StatsViewController() })
         ]
         let list = UIStackView()
