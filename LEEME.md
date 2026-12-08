@@ -10,6 +10,15 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+### 1.0.0 · App completa
+- Motor de audio propio: ecualizador de 10 bandas con 12 presets + Personal, canciones sin pausas (gapless), fundido de 2 a 12 s, volumen parejo, velocidad (0.75–1.5×) y tono (±6 semitonos), temporizador para dormir.
+- Fondos reactivos con la energía real de la música (graves).
+- Letras sincronizadas: LRCLIB, archivo .lrc junto a la canción o letra incrustada. Tocar una línea salta a ese momento.
+- Gestor de metadatos: buscar carátula y datos por álbum (Deezer + iTunes), editar a mano, carátula desde Fotos, restaurar. «Completar biblioteca» por lotes. En música de iTunes los cambios son solo de la app.
+- Carrusel de portadas tipo iPod al girar el iPhone (en iPad, botón «Carrusel»).
+- Listas inteligentes con reglas + listas sincronizadas de iTunes. Vista de carpetas. Cola editable, «Siguiente» y «A la cola» deslizando.
+- Estadísticas (minutos por día, lo más escuchado) y mezclas automáticas en Inicio. AirPlay desde Reproduciendo.
+
 ### 0.2.0 · Biblioteca y reproductor
 - Fondos v2: Aurora, Nebulosa, Ondas, Cortina, Órbitas, Lava, Prisma y Núcleo, con las 7 paletas STG.
 - Biblioteca unificada: lo sincronizado desde iTunes/Finder + archivos en la carpeta de la app (Archivos). Vistas por canciones, álbumes (cuadrícula) y artistas, con buscador.

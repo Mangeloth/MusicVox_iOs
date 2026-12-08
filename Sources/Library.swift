@@ -162,6 +162,10 @@ final class LibraryStore {
     private(set) var syncedDenied = false
 
     private let queue = DispatchQueue(label: "musicvox.library", qos: .userInitiated)
+    /// Archivos ya leídos (ruta → fecha de modificación y canción) para no releer metadatos en cada recarga.
+    private var fileCache: [String: (Date, Track)] = [:]
+
+    func invalidateFileCache() { queue.async { self.fileCache.removeAll() } }
     private var reloadPending = false
 
     var documentsURL: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
@@ -199,7 +203,7 @@ final class LibraryStore {
                     list.append(Track(item: item))
                 }
             }
-            list.append(contentsOf: LibraryStore.scanFiles(root: root))
+            list.append(contentsOf: self.scanFiles(root: root))
             for t in list { MetadataStore.shared.apply(to: t) }
             let (albums, artists) = LibraryStore.group(list)
             DispatchQueue.main.async {
@@ -249,7 +253,7 @@ final class LibraryStore {
         return (sub.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }, here)
     }
 
-    private static func scanFiles(root: URL) -> [Track] {
+    private func scanFiles(root: URL) -> [Track] {
         let fm = FileManager.default
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         // Archivo guía para que la carpeta se vea en la app Archivos.
@@ -257,11 +261,17 @@ final class LibraryStore {
         if !fm.fileExists(atPath: hint.path) {
             try? "Copia aquí tus canciones (MP3, M4A, FLAC, WAV…). Puedes usar subcarpetas por artista o álbum. MusicVox las detecta solas.".write(to: hint, atomically: true, encoding: .utf8)
         }
-        guard let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]) else { return [] }
+        guard let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey], options: [.skipsHiddenFiles]) else { return [] }
         var out: [Track] = []
-        for case let url as URL in e where audioExtensions.contains(url.pathExtension.lowercased()) {
-            out.append(Track(url: url, root: root))
+        var seen: [String: (Date, Track)] = [:]
+        for case let url as URL in e where LibraryStore.audioExtensions.contains(url.pathExtension.lowercased()) {
+            let mdate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let t: Track
+            if let c = fileCache[url.path], c.0 == mdate { t = c.1 } else { t = Track(url: url, root: root) }
+            seen[url.path] = (mdate, t)
+            out.append(t)
         }
+        fileCache = seen
         return out
     }
 

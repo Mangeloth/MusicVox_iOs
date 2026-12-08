@@ -340,12 +340,12 @@ final class NowPlayingViewController: UIViewController {
     private func showMore() {
         guard let t = PlayerEngine.shared.current else { return }
         let a = UIAlertController(title: t.title, message: "\(t.artist) — \(t.album)", preferredStyle: .actionSheet)
-        let albumTracks = LibraryStore.shared.albums.first { $0.tracks.contains { $0 === t } }?.tracks ?? [t]
+        let albumTracks = LibraryStore.shared.albums.first { $0.tracks.contains { $0.id == t.id } }?.tracks ?? [t]
         a.addAction(UIAlertAction(title: "Datos y carátula del álbum", style: .default) { [weak self] _ in
             self?.presentInNav(AlbumMetadataViewController(tracks: albumTracks))
         })
         a.addAction(UIAlertAction(title: "Tocar el álbum completo", style: .default) { _ in
-            if let i = albumTracks.firstIndex(where: { $0 === t }) { PlayerEngine.shared.play(albumTracks, startAt: i) }
+            if let i = albumTracks.firstIndex(where: { $0.id == t.id }) { PlayerEngine.shared.play(albumTracks, startAt: i) }
         })
         a.addAction(UIAlertAction(title: "Buscar la letra otra vez", style: .default) { [weak self] _ in
             guard let self = self else { return }

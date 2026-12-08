@@ -87,6 +87,7 @@ final class MetadataStore {
         lock.unlock()
         save()
         ArtworkCache.shared.clear()
+        LibraryStore.shared.invalidateFileCache()
         LibraryStore.shared.reload()
     }
 

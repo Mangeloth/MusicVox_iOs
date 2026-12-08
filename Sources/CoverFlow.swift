@@ -156,7 +156,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Empieza en el álbum que está sonando, si lo hay.
-        if let cur = PlayerEngine.shared.current, let i = albums.firstIndex(where: { $0.tracks.contains { $0 === cur } }) {
+        if let cur = PlayerEngine.shared.current, let i = albums.firstIndex(where: { $0.tracks.contains { $0.id == cur.id } }) {
             collection.setContentOffset(CGPoint(x: CGFloat(i) * layout.itemSize.width, y: 0), animated: false)
         }
         updateCentered()

@@ -352,13 +352,13 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
         if mode == .songs {
             let t = songs[indexPath.row]
-            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current?.id == t.id)
         } else if mode == .folders {
             if indexPath.row < folders.count {
                 FolderViewController.configureFolder(cell, path: folders[indexPath.row])
             } else {
                 let t = folderTracks[indexPath.row - folders.count]
-                cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+                cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current?.id == t.id)
             }
         } else {
             let a = artists[indexPath.row], theme = Theme.current
@@ -540,7 +540,7 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
         let t = tracks[indexPath.row]
-        cell.configure(t, showNumber: numbered, playing: PlayerEngine.shared.current === t)
+        cell.configure(t, showNumber: numbered, playing: PlayerEngine.shared.current?.id == t.id)
         return cell
     }
 
@@ -649,7 +649,7 @@ final class FolderViewController: ListScreen, UITableViewDataSource, UITableView
         } else {
             let t = tracks[indexPath.row - folders.count]
             cell.art.contentMode = .scaleAspectFill
-            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current?.id == t.id)
         }
         return cell
     }

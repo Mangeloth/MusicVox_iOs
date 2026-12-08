@@ -33,6 +33,7 @@ final class PlayerEngine: NSObject {
     // Motor propio
     private let engine = AVAudioEngine()
     private let nodes = [AVAudioPlayerNode(), AVAudioPlayerNode()]
+    private let inputs = [AVAudioMixerNode(), AVAudioMixerNode()]   // convierten el formato de cada archivo
     private let gains = [AVAudioUnitEQ(numberOfBands: 0), AVAudioUnitEQ(numberOfBands: 0)]
     private let bus = AVAudioMixerNode()
     private let timePitch = AVAudioUnitTimePitch()
@@ -91,11 +92,13 @@ final class PlayerEngine: NSObject {
 
     private func setupEngine() {
         for n in nodes { engine.attach(n) }
+        for m in inputs { engine.attach(m) }
         for g in gains { engine.attach(g) }
         engine.attach(bus); engine.attach(timePitch); engine.attach(eq)
         let fmt = engine.mainMixerNode.outputFormat(forBus: 0)
         for i in 0..<2 {
-            engine.connect(nodes[i], to: gains[i], format: fmt)
+            engine.connect(nodes[i], to: inputs[i], format: fmt)
+            engine.connect(inputs[i], to: gains[i], format: fmt)
             engine.connect(gains[i], to: bus, fromBus: 0, toBus: AVAudioNodeBus(i), format: fmt)
         }
         engine.connect(bus, to: timePitch, format: fmt)
@@ -117,6 +120,9 @@ final class PlayerEngine: NSObject {
         for (i, g) in s.currentGains.enumerated() where i < eq.bands.count { eq.bands[i].gain = g }
         timePitch.rate = Float(s.speed)
         timePitch.pitch = Float(s.pitch * 100)
+        // Sin cambios de velocidad/tono ni ecualización, se saltan esos procesos (ahorra CPU en equipos viejos).
+        timePitch.bypass = abs(s.speed - 1) < 0.001 && abs(s.pitch) < 0.01
+        eq.bypass = s.currentGains.allSatisfy { $0 == 0 }
         for i in 0..<2 { gains[i].globalGain = gainFor(decks[i].track) }
         updateNowPlaying()
     }
@@ -168,7 +174,7 @@ final class PlayerEngine: NSObject {
         if !engine.outputConnectionPoints(for: node, outputBus: 0).isEmpty {
             engine.disconnectNodeOutput(node)
         }
-        engine.connect(node, to: gains[deck], format: file.processingFormat)
+        engine.connect(node, to: inputs[deck], format: file.processingFormat)
         let sr = file.processingFormat.sampleRate
         let start = AVAudioFramePosition(max(0, min(seconds * sr, Double(file.length) - 1)))
         decks[deck].file = file
