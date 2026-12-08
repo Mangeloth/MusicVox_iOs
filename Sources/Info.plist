@@ -21,6 +21,7 @@
 <key>NSCameraUsageDescription</key><string>Para tomarle foto a la portada de un disco.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Para elegir una carátula desde tus fotos.</string>
 <key>NSAppleMusicUsageDescription</key><string>Para mostrar y reproducir la música que sincronizas desde iTunes o Finder.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Para leer tu música desde un disco en red o Nextcloud (WebDAV) y enviarla a bocinas AirPlay.</string>
 <key>UIFileSharingEnabled</key><true/>
 <key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
