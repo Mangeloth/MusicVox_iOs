@@ -12,4 +12,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window = w
         return true
     }
+
+    func applicationDidEnterBackground(_ application: UIApplication) { PlayStats.shared.save() }
+    func applicationWillTerminate(_ application: UIApplication) { PlayStats.shared.save() }
 }

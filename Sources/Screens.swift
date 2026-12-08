@@ -66,6 +66,77 @@ class BaseViewController: UIViewController {
         return l
     }
 
+    /// Cuadrícula de píldoras con `columns` columnas.
+    func pillGrid(_ items: [UIView], columns: Int) -> UIView {
+        let v = UIStackView()
+        v.axis = .vertical; v.spacing = 8
+        var i = 0
+        while i < items.count {
+            let row = UIStackView()
+            row.axis = .horizontal; row.spacing = 8; row.distribution = .fillEqually
+            for j in 0..<columns { row.addArrangedSubview(i + j < items.count ? items[i + j] : UIView()) }
+            v.addArrangedSubview(row)
+            i += columns
+        }
+        return v
+    }
+
+    /// Tarjeta de cristal que envuelve una vista.
+    func glassCard(_ content: UIView, padding: UIEdgeInsets = UIEdgeInsets(top: 4, left: 14, bottom: 4, right: 14)) -> GlassView {
+        let card = GlassView()
+        content.translatesAutoresizingMaskIntoConstraints = false
+        card.contentView.addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: padding.left),
+            content.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -padding.right),
+            content.topAnchor.constraint(equalTo: card.contentView.topAnchor, constant: padding.top),
+            content.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -padding.bottom)
+        ])
+        return card
+    }
+
+    /// Fila con título, explicación y un interruptor.
+    func toggleRow(_ title: String, _ subtitle: String, _ value: Bool, _ onChange: @escaping (Bool) -> Void) -> (UIView, UILabel, UILabel, UISwitch) {
+        let t = UILabel(), st = UILabel()
+        t.text = title; t.font = Fonts.body(16, .semibold); t.numberOfLines = 0
+        st.text = subtitle; st.font = Fonts.body(12); st.numberOfLines = 0
+        let texts = UIStackView(arrangedSubviews: [t, st])
+        texts.axis = .vertical; texts.spacing = 2
+        let sw = UISwitch()
+        sw.isOn = value
+        sw.onTintColor = Theme.accent
+        sw.addAction(for: .valueChanged) { [weak sw] in onChange(sw?.isOn ?? false) }
+        sw.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [texts, sw])
+        row.axis = .horizontal; row.spacing = 12; row.alignment = .center
+        row.isLayoutMarginsRelativeArrangement = true
+        row.layoutMargins = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+        return (row, t, st, sw)
+    }
+
+    /// Fila tocable con título y detalle, para menús.
+    func menuRow(_ title: String, _ detail: String, action: @escaping () -> Void) -> (UIControl, UILabel, UILabel) {
+        let c = UIControl()
+        let t = UILabel(), d = UILabel(), chevron = UILabel()
+        t.text = title; t.font = Fonts.body(16, .semibold)
+        d.text = detail; d.font = Fonts.body(12); d.numberOfLines = 0
+        chevron.text = "›"; chevron.font = Fonts.body(24)
+        chevron.textColor = Theme.current.fg3
+        let texts = UIStackView(arrangedSubviews: [t, d])
+        texts.axis = .vertical; texts.spacing = 2
+        let row = UIStackView(arrangedSubviews: [texts, chevron])
+        row.spacing = 10; row.alignment = .center
+        row.isUserInteractionEnabled = false
+        row.translatesAutoresizingMaskIntoConstraints = false
+        c.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: c.leadingAnchor), row.trailingAnchor.constraint(equalTo: c.trailingAnchor),
+            row.topAnchor.constraint(equalTo: c.topAnchor, constant: 12), row.bottomAnchor.constraint(equalTo: c.bottomAnchor, constant: -12)
+        ])
+        c.addAction(action)
+        return (c, t, d)
+    }
+
     /// Tarjeta de cristal con un título y un texto.
     func makeInfoCard(title: String, body: String) -> (GlassView, UILabel, UILabel) {
         let card = GlassView()
@@ -93,6 +164,11 @@ final class HomeViewController: BaseViewController {
     private let summaryTitle = UILabel()
     private let summaryBody = UILabel()
     private let shuffleAll = PillButton(title: "Aleatorio de toda la biblioteca", height: 44)
+    private let mixSection = UILabel()
+    private let mixScroll = UIScrollView()
+    private let mixRow = UIStackView()
+    private var mixCards: [MixCard] = []
+    private let statsLink = UIButton(type: .system)
     private let recentSection = UILabel()
     private let recentStack = UIStackView()
     private let deviceLabel = UILabel()
@@ -126,9 +202,34 @@ final class HomeViewController: BaseViewController {
         }
         stack.addArrangedSubview(shuffleAll)
 
+        mixSection.text = "MEZCLAS PARA TI"
+        mixSection.font = Fonts.body(13, .semibold)
+        stack.setCustomSpacing(24, after: shuffleAll)
+        stack.addArrangedSubview(mixSection)
+        mixScroll.showsHorizontalScrollIndicator = false
+        mixScroll.clipsToBounds = false
+        mixRow.spacing = 14
+        mixRow.alignment = .top
+        mixRow.translatesAutoresizingMaskIntoConstraints = false
+        mixScroll.addSubview(mixRow)
+        NSLayoutConstraint.activate([
+            mixRow.leadingAnchor.constraint(equalTo: mixScroll.contentLayoutGuide.leadingAnchor),
+            mixRow.trailingAnchor.constraint(equalTo: mixScroll.contentLayoutGuide.trailingAnchor),
+            mixRow.topAnchor.constraint(equalTo: mixScroll.contentLayoutGuide.topAnchor),
+            mixRow.bottomAnchor.constraint(equalTo: mixScroll.contentLayoutGuide.bottomAnchor),
+            mixRow.heightAnchor.constraint(equalTo: mixScroll.frameLayoutGuide.heightAnchor),
+            mixScroll.heightAnchor.constraint(equalToConstant: 186)
+        ])
+        stack.addArrangedSubview(mixScroll)
+        statsLink.setTitle("Ver tus estadísticas ›", for: .normal)
+        statsLink.titleLabel?.font = Fonts.body(15, .semibold)
+        statsLink.contentHorizontalAlignment = .leading
+        statsLink.addAction { [weak self] in self?.navigationController?.pushViewController(StatsViewController(), animated: true) }
+        stack.addArrangedSubview(statsLink)
+
         recentSection.text = "AGREGADAS RECIENTEMENTE"
         recentSection.font = Fonts.body(13, .semibold)
-        stack.setCustomSpacing(24, after: shuffleAll)
+        stack.setCustomSpacing(24, after: statsLink)
         stack.addArrangedSubview(recentSection)
         recentStack.axis = .vertical
         recentStack.spacing = 2
@@ -144,7 +245,35 @@ final class HomeViewController: BaseViewController {
         stack.addArrangedSubview(deviceLabel)
 
         NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged), name: LibraryStore.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(buildMixes), name: PlayStats.changed, object: nil)
         libraryChanged()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    @objc private func buildMixes() {
+        mixRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        mixCards.removeAll()
+        let mixes = Mixes.all()
+        mixSection.isHidden = mixes.isEmpty
+        mixScroll.isHidden = mixes.isEmpty
+        for m in mixes {
+            let c = MixCard(m)
+            c.addAction { [weak self] in
+                let vc = TrackListViewController(title: m.name, subtitle: m.detail, tracks: m.tracks, numbered: false)
+                self?.navigationController?.pushViewController(vc, animated: true)
+            }
+            mixCards.append(c)
+            mixRow.addArrangedSubview(c)
+        }
     }
 
     @objc private func libraryChanged() {
@@ -162,6 +291,7 @@ final class HomeViewController: BaseViewController {
             summaryBody.text = "\(lib.syncedCount) sincronizadas desde iTunes y \(lib.fileCount) en archivos de la app."
         }
         shuffleAll.isHidden = lib.tracks.isEmpty
+        if !lib.isLoading { buildMixes() }
 
         recentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         recentLabels.removeAll()
@@ -201,6 +331,9 @@ final class HomeViewController: BaseViewController {
         summaryTitle.textColor = theme.fg
         summaryBody.textColor = theme.fg2
         recentSection.textColor = theme.fg2
+        mixSection.textColor = theme.fg2
+        statsLink.tintColor = theme.accentText
+        mixCards.forEach { $0.applyTheme() }
         deviceLabel.textColor = theme.fg3
         for (t, s) in recentLabels { t.textColor = theme.fg; s.textColor = theme.fg2 }
     }
@@ -215,12 +348,15 @@ final class MainTabBarController: UITabBarController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let home = HomeViewController(), settings = AppearanceViewController()
+        let home = GlassNavigationController(rootViewController: HomeViewController())
         let library = GlassNavigationController(rootViewController: LibraryViewController())
+        let lists = GlassNavigationController(rootViewController: PlaylistsViewController())
+        let settings = GlassNavigationController(rootViewController: SettingsViewController())
         home.tabBarItem = UITabBarItem(title: "Inicio", image: Icons.home, tag: 0)
         library.tabBarItem = UITabBarItem(title: "Biblioteca", image: Icons.library, tag: 1)
-        settings.tabBarItem = UITabBarItem(title: "Ajustes", image: Icons.settings, tag: 2)
-        viewControllers = [home, library, settings]
+        lists.tabBarItem = UITabBarItem(title: "Listas", image: Icons.playlists, tag: 2)
+        settings.tabBarItem = UITabBarItem(title: "Ajustes", image: Icons.settings, tag: 3)
+        viewControllers = [home, library, lists, settings]
         selectedIndex = 1
 
         mini.translatesAutoresizingMaskIntoConstraints = false
@@ -248,6 +384,28 @@ final class MainTabBarController: UITabBarController {
         miniShown = show
         mini.isHidden = !show
         viewControllers?.forEach { $0.additionalSafeAreaInsets.bottom = show ? 70 : 0 }
+    }
+
+    /// En iPhone, girar a horizontal abre el carrusel de portadas; volver a vertical lo cierra.
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        guard traitCollection.userInterfaceIdiom == .phone else { return }
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            guard let self = self else { return }
+            var top: UIViewController = self
+            while let p = top.presentedViewController { top = p }
+            if size.width > size.height {
+                if !(top is CoverFlowViewController) && !(top is UIAlertController) && !LibraryStore.shared.albums.isEmpty {
+                    if top is UINavigationController, top !== self { return } // pantallas modales de ajustes
+                    let vc = CoverFlowViewController()
+                    vc.modalPresentationStyle = .fullScreen
+                    vc.modalTransitionStyle = .crossDissolve
+                    top.present(vc, animated: true)
+                }
+            } else if let cf = top as? CoverFlowViewController, !cf.showsClose {
+                cf.dismiss(animated: true)
+            }
+        }
     }
 
     func openNowPlaying() {

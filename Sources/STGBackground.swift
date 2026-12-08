@@ -134,7 +134,13 @@ final class STGBackgroundView: UIView {
         let on = s.backgroundOn
         let t = on ? (CACurrentMediaTime() - startTime) * 1000 : 4200
         let react = s.reactive && on
-        let e = react ? CGFloat(musicEnergy?() ?? STGBackgroundView.simulatedBeat(t)) : 0
+        var e: CGFloat = 0
+        if react {
+            let p = PlayerEngine.shared
+            if let v = musicEnergy?() ?? p.visualEnergy { e = CGFloat(v) }
+            else if p.current != nil && !p.isPlaying { e = 0 }
+            else { e = CGFloat(STGBackgroundView.simulatedBeat(t)) }
+        }
         let sprites = STGBackgroundView.sprites(s.animation, t: t, e: e, react: react, lite: s.lite, size: bounds.size)
         let strength = CGFloat(s.level) * (theme.dark ? 1 : 0.7)
 

@@ -119,6 +119,21 @@ class ListScreen: UIViewController {
 
     func applyListTheme() {}
 
+    /// Deslizar a la izquierda: tocar a continuación o agregar a la cola.
+    func queueActions(_ tracks: [Track]) -> UISwipeActionsConfiguration {
+        let next = UIContextualAction(style: .normal, title: "Siguiente") { [weak self] _, _, done in
+            PlayerEngine.shared.playNext(tracks); self?.toast("Suena a continuación"); done(true)
+        }
+        next.backgroundColor = Theme.accent
+        let later = UIContextualAction(style: .normal, title: "A la cola") { [weak self] _, _, done in
+            PlayerEngine.shared.enqueue(tracks); self?.toast("Agregada a la cola"); done(true)
+        }
+        later.backgroundColor = UIColor(hex: 0x6B5BFF)
+        let c = UISwipeActionsConfiguration(actions: [next, later])
+        c.performsFirstActionWithFullSwipe = true
+        return c
+    }
+
     func styledTable() -> UITableView {
         let t = UITableView(frame: .zero, style: .plain)
         t.backgroundColor = .clear
@@ -136,11 +151,11 @@ class ListScreen: UIViewController {
 final class LibraryViewController: ListScreen, UITableViewDataSource, UITableViewDelegate,
     UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UISearchBarDelegate {
 
-    private enum Mode: Int { case songs, albums, artists }
+    private enum Mode: Int { case songs, albums, artists, folders }
     private var mode: Mode = .albums
     private let titleLabel = UILabel()
     private let countLabel = UILabel()
-    private let segments = UISegmentedControl(items: ["Canciones", "Álbumes", "Artistas"])
+    private let segments = UISegmentedControl(items: ["Canciones", "Álbumes", "Artistas", "Carpetas"])
     private let search = UISearchBar()
     private lazy var table = styledTable()
     private let layout = UICollectionViewFlowLayout()
@@ -153,10 +168,21 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
     private var songs: [Track] = []
     private var albums: [Album] = []
     private var artists: [Artist] = []
+    private var folders: [String] = []
+    private var folderTracks: [Track] = []
+    private let flowButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         titleLabel.text = "Biblioteca"
+        flowButton.setTitle("Carrusel", for: .normal)
+        flowButton.titleLabel?.font = Fonts.body(15, .semibold)
+        flowButton.addAction { [weak self] in
+            let vc = CoverFlowViewController()
+            vc.showsClose = true
+            vc.modalPresentationStyle = .fullScreen
+            self?.present(vc, animated: true)
+        }
         titleLabel.font = Fonts.title(32)
         countLabel.font = Fonts.body(13)
         segments.selectedSegmentIndex = mode.rawValue
@@ -193,7 +219,9 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         emptyCard.contentView.addSubview(es)
         emptyCard.translatesAutoresizingMaskIntoConstraints = false
 
-        let header = UIStackView(arrangedSubviews: [titleLabel, countLabel, segments, search])
+        let titleRow = UIStackView(arrangedSubviews: [titleLabel, flowButton])
+        titleRow.alignment = .lastBaseline
+        let header = UIStackView(arrangedSubviews: [titleRow, countLabel, segments, search])
         header.axis = .vertical; header.spacing = 8
         header.setCustomSpacing(12, after: countLabel)
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -253,6 +281,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         let theme = Theme.current
         titleLabel.textColor = theme.fg
         countLabel.textColor = theme.fg2
+        flowButton.tintColor = theme.accentText
         segments.tintColor = theme.accentText
         if #available(iOS 13.0, *) {
             segments.selectedSegmentTintColor = Theme.accent
@@ -281,6 +310,9 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         songs = lib.tracks.filter { match($0.title, $0.artist, $0.album) }
         albums = lib.albums.filter { match($0.title, $0.artist) }
         artists = lib.artists.filter { match($0.name) }
+        let root = lib.folderContents(lib.documentsURL.path)
+        folders = root.folders.filter { match(($0 as NSString).lastPathComponent) }
+        folderTracks = root.tracks.filter { match($0.title, $0.artist, $0.album) }
         countLabel.text = lib.tracks.isEmpty ? " " :
             "\(lib.tracks.count) canciones · \(lib.syncedCount) de iTunes · \(lib.fileCount) en archivos"
 
@@ -308,7 +340,12 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
 
     // MARK: Tabla (canciones y artistas)
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        mode == .songs ? songs.count : artists.count
+        switch mode {
+        case .songs: return songs.count
+        case .artists: return artists.count
+        case .folders: return folders.count + folderTracks.count
+        case .albums: return 0
+        }
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
@@ -316,6 +353,13 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         if mode == .songs {
             let t = songs[indexPath.row]
             cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+        } else if mode == .folders {
+            if indexPath.row < folders.count {
+                FolderViewController.configureFolder(cell, path: folders[indexPath.row])
+            } else {
+                let t = folderTracks[indexPath.row - folders.count]
+                cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+            }
         } else {
             let a = artists[indexPath.row], theme = Theme.current
             cell.number.isHidden = true
@@ -334,10 +378,23 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         tableView.deselectRow(at: indexPath, animated: true)
         if mode == .songs {
             PlayerEngine.shared.play(songs, startAt: indexPath.row)
+        } else if mode == .folders {
+            if indexPath.row < folders.count {
+                navigationController?.pushViewController(FolderViewController(path: folders[indexPath.row]), animated: true)
+            } else {
+                PlayerEngine.shared.play(folderTracks, startAt: indexPath.row - folders.count)
+            }
         } else {
             let a = artists[indexPath.row]
             navigationController?.pushViewController(TrackListViewController(title: a.name, subtitle: "Artista", tracks: a.tracks, numbered: false), animated: true)
         }
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        if mode == .songs { return queueActions([songs[indexPath.row]]) }
+        if mode == .artists { return queueActions(artists[indexPath.row].tracks) }
+        if mode == .folders && indexPath.row >= folders.count { return queueActions([folderTracks[indexPath.row - folders.count]]) }
+        return nil
     }
 
     // MARK: Cuadrícula (álbumes)
@@ -350,8 +407,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-        let a = albums[indexPath.item]
-        navigationController?.pushViewController(TrackListViewController(title: a.title, subtitle: a.artist, tracks: a.tracks, numbered: true), animated: true)
+        navigationController?.pushViewController(TrackListViewController.album(albums[indexPath.item]), animated: true)
     }
 }
 
@@ -369,6 +425,18 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
     private let infoLabel = UILabel()
     private let playButton = PillButton(title: "Reproducir", height: 40)
     private let shuffleButton = PillButton(title: "Aleatorio", height: 40)
+    /// Si existe, aparece «Editar» arriba a la derecha.
+    var onEdit: (() -> Void)?
+    var editTitle = "Editar"
+
+    /// Pantalla de un álbum, con acceso a sus datos y carátula.
+    static func album(_ a: Album) -> TrackListViewController {
+        let vc = TrackListViewController(title: a.title, subtitle: a.artist, tracks: a.tracks, numbered: true)
+        let tracks = a.tracks
+        vc.editTitle = "Datos"
+        vc.onEdit = { [weak vc] in vc?.navigationController?.pushViewController(AlbumMetadataViewController(tracks: tracks), animated: true) }
+        return vc
+    }
 
     init(title: String, subtitle: String, tracks: [Track], numbered: Bool) {
         self.heading = title; self.subheading = subtitle; self.tracks = tracks; self.numbered = numbered
@@ -420,7 +488,12 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
             header.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 20)
         ])
         table.tableHeaderView = container
+        if onEdit != nil {
+            let b = UIBarButtonItem(title: editTitle, style: .plain, target: self, action: #selector(editTapped))
+            navigationItem.rightBarButtonItem = b
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(playerChanged), name: PlayerEngine.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(libraryChanged), name: LibraryStore.changed, object: nil)
         applyListTheme()
     }
 
@@ -438,6 +511,21 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
     }
 
     @objc private func playerChanged() { table.reloadData() }
+    @objc private func editTapped() { onEdit?() }
+
+    @objc private func libraryChanged() {
+        // Tras editar datos o carátula.
+        if numbered, let t = tracks.first {
+            titleLabel.text = t.album
+            subtitleLabel.text = t.albumArtist
+            art.load(t, size: 220, fallback: t.album)
+        }
+        table.reloadData()
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        queueActions([tracks[indexPath.row]])
+    }
 
     override func applyListTheme() {
         let theme = Theme.current
@@ -480,5 +568,102 @@ final class GlassNavigationController: UINavigationController {
     @objc private func applyTheme() {
         navigationBar.tintColor = Theme.current.accentText
         navigationBar.barStyle = Theme.current.dark ? .black : .default
+    }
+}
+
+
+/// Una carpeta dentro de los archivos de MusicVox.
+final class FolderViewController: ListScreen, UITableViewDataSource, UITableViewDelegate {
+    private let path: String
+    private lazy var table = styledTable()
+    private var folders: [String] = []
+    private var tracks: [Track] = []
+
+    init(path: String) {
+        self.path = path
+        super.init(nibName: nil, bundle: nil)
+        title = (path as NSString).lastPathComponent
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    static func configureFolder(_ cell: TrackCell, path: String) {
+        let theme = Theme.current
+        let c = LibraryStore.shared.folderContents(path)
+        cell.number.isHidden = true
+        cell.art.isHidden = false
+        cell.art.image = Icons.folder(theme.accentText)
+        cell.art.contentMode = .center
+        cell.title.text = (path as NSString).lastPathComponent
+        var parts: [String] = []
+        if !c.folders.isEmpty { parts.append("\(c.folders.count) carpetas") }
+        if !c.tracks.isEmpty { parts.append("\(c.tracks.count) canciones") }
+        cell.subtitle.text = parts.joined(separator: " · ")
+        cell.time.text = nil
+        cell.title.textColor = theme.fg
+        cell.subtitle.textColor = theme.fg2
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        table.dataSource = self
+        table.delegate = self
+        view.addSubview(table)
+        NSLayoutConstraint.activate([
+            table.topAnchor.constraint(equalTo: view.topAnchor),
+            table.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Reproducir", style: .plain, target: self, action: #selector(playAll))
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: LibraryStore.changed, object: nil)
+        reload()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(false, animated: animated)
+    }
+
+    @objc private func reload() {
+        let c = LibraryStore.shared.folderContents(path)
+        folders = c.folders; tracks = c.tracks
+        table.reloadData()
+    }
+
+    /// Reproduce todo lo de esta carpeta y sus subcarpetas.
+    @objc private func playAll() {
+        let prefix = path + "/"
+        let all = LibraryStore.shared.tracks.filter { ($0.folderPath ?? "") == path || ($0.folderPath ?? "").hasPrefix(prefix) }
+            .sorted { (($0.folderPath ?? ""), $0.trackNumber, $0.title) < (($1.folderPath ?? ""), $1.trackNumber, $1.title) }
+        PlayerEngine.shared.play(all)
+    }
+
+    override func applyListTheme() { table.reloadData() }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { folders.count + tracks.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
+        if indexPath.row < folders.count {
+            FolderViewController.configureFolder(cell, path: folders[indexPath.row])
+        } else {
+            let t = tracks[indexPath.row - folders.count]
+            cell.art.contentMode = .scaleAspectFill
+            cell.configure(t, showNumber: false, playing: PlayerEngine.shared.current === t)
+        }
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        if indexPath.row < folders.count {
+            navigationController?.pushViewController(FolderViewController(path: folders[indexPath.row]), animated: true)
+        } else {
+            PlayerEngine.shared.play(tracks, startAt: indexPath.row - folders.count)
+        }
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        indexPath.row >= folders.count ? queueActions([tracks[indexPath.row - folders.count]]) : nil
     }
 }

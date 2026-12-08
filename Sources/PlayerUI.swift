@@ -1,4 +1,5 @@
 import UIKit
+import AVKit
 
 // MARK: - Íconos de reproducción (rellenos)
 
@@ -48,6 +49,37 @@ extension Icons {
         p.move(to: CGPoint(x: 20, y: 13)); p.addLine(to: CGPoint(x: 20, y: 16)); p.addLine(to: CGPoint(x: 5, y: 16))
         p.move(to: CGPoint(x: 8, y: 13)); p.addLine(to: CGPoint(x: 5, y: 16)); p.addLine(to: CGPoint(x: 8, y: 19))
     } }
+    static func folder(_ color: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 3, y: 7)); p.addLine(to: CGPoint(x: 10, y: 7)); p.addLine(to: CGPoint(x: 12.5, y: 9.5))
+            p.addLine(to: CGPoint(x: 25, y: 9.5)); p.addLine(to: CGPoint(x: 25, y: 22)); p.addLine(to: CGPoint(x: 3, y: 22)); p.close()
+            p.lineWidth = 2; p.lineJoinStyle = .round
+            color.setStroke(); p.stroke()
+        }
+    }
+    static var playlists: UIImage { image { p in
+        p.move(to: CGPoint(x: 4, y: 6)); p.addLine(to: CGPoint(x: 15, y: 6))
+        p.move(to: CGPoint(x: 4, y: 11)); p.addLine(to: CGPoint(x: 15, y: 11))
+        p.move(to: CGPoint(x: 4, y: 16)); p.addLine(to: CGPoint(x: 10, y: 16))
+        p.append(UIBezierPath(ovalIn: CGRect(x: 13, y: 15, width: 4, height: 4)))
+        p.move(to: CGPoint(x: 17, y: 17)); p.addLine(to: CGPoint(x: 17, y: 8)); p.addLine(to: CGPoint(x: 21, y: 9))
+    } }
+    static var lyrics: UIImage { image { p in
+        p.append(UIBezierPath(roundedRect: CGRect(x: 3.5, y: 4.5, width: 17, height: 12), cornerRadius: 3))
+        p.move(to: CGPoint(x: 8, y: 16.5)); p.addLine(to: CGPoint(x: 7, y: 20.5)); p.addLine(to: CGPoint(x: 12, y: 16.5))
+        p.move(to: CGPoint(x: 7.5, y: 9)); p.addLine(to: CGPoint(x: 16.5, y: 9))
+        p.move(to: CGPoint(x: 7.5, y: 12.5)); p.addLine(to: CGPoint(x: 13, y: 12.5))
+    } }
+    static var queue: UIImage { image { p in
+        p.move(to: CGPoint(x: 4, y: 6)); p.addLine(to: CGPoint(x: 20, y: 6))
+        p.move(to: CGPoint(x: 4, y: 12)); p.addLine(to: CGPoint(x: 20, y: 12))
+        p.move(to: CGPoint(x: 4, y: 18)); p.addLine(to: CGPoint(x: 13, y: 18))
+        p.move(to: CGPoint(x: 16, y: 15.5)); p.addLine(to: CGPoint(x: 20, y: 18)); p.addLine(to: CGPoint(x: 16, y: 20.5))
+    } }
+    static var more: UIImage { filled { p in
+        for x in [5.0, 12.0, 19.0] { p.append(UIBezierPath(ovalIn: CGRect(x: x - 1.8, y: 10.2, width: 3.6, height: 3.6))) }
+    } }
     static var chevronDown: UIImage { image { p in
         p.move(to: CGPoint(x: 5, y: 9)); p.addLine(to: CGPoint(x: 12, y: 16)); p.addLine(to: CGPoint(x: 19, y: 9))
     } }
@@ -67,6 +99,7 @@ final class ArtworkView: UIImageView {
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
 
     func load(_ track: Track?, size: CGFloat, fallback: String) {
+        contentMode = .scaleAspectFill
         image = ArtworkCache.placeholder(fallback, size: size)
         guard let track = track else { token = nil; return }
         token = track.id
@@ -174,6 +207,13 @@ final class NowPlayingViewController: UIViewController {
     private let closeButton = iconButton(Icons.chevronDown, size: 44)
     private let sourceLabel = UILabel()
     private var scrubbing = false
+    private let lyricsView = LyricsView()
+    private var showingLyrics = false
+    private let lyricsButton = iconButton(Icons.lyrics, size: 44)
+    private let queueButton = iconButton(Icons.queue, size: 44)
+    private let audioButton = iconButton(Icons.settings, size: 44)
+    private let moreButton = iconButton(Icons.more, size: 44)
+    private let routePicker = AVRoutePickerView()
 
     override var preferredStatusBarStyle: UIStatusBarStyle { Theme.current.statusBar }
 
@@ -203,14 +243,23 @@ final class NowPlayingViewController: UIViewController {
         controls.axis = .horizontal; controls.distribution = .equalSpacing; controls.alignment = .center
         let info = UIStackView(arrangedSubviews: [sourceLabel, titleLabel, artistLabel])
         info.axis = .vertical; info.spacing = 4
-        let column = UIStackView(arrangedSubviews: [art, info, slider, times, controls])
+        routePicker.translatesAutoresizingMaskIntoConstraints = false
+        routePicker.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        routePicker.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        let tools = UIStackView(arrangedSubviews: [lyricsButton, queueButton, routePicker, audioButton, moreButton])
+        tools.axis = .horizontal; tools.distribution = .equalSpacing; tools.alignment = .center
+        let column = UIStackView(arrangedSubviews: [art, info, slider, times, controls, tools])
         column.axis = .vertical; column.spacing = 14
         column.setCustomSpacing(26, after: art)
         column.setCustomSpacing(4, after: slider)
         column.setCustomSpacing(18, after: times)
+        column.setCustomSpacing(14, after: controls)
         column.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(column)
         view.addSubview(closeButton)
+        lyricsView.translatesAutoresizingMaskIntoConstraints = false
+        lyricsView.isHidden = true
+        view.addSubview(lyricsView)
 
         let g = view.safeAreaLayoutGuide
         let artSide = art.widthAnchor.constraint(equalTo: column.widthAnchor)
@@ -228,6 +277,10 @@ final class NowPlayingViewController: UIViewController {
             column.bottomAnchor.constraint(lessThanOrEqualTo: g.bottomAnchor, constant: -12),
             art.heightAnchor.constraint(equalTo: art.widthAnchor),
             artSide,
+            lyricsView.leadingAnchor.constraint(equalTo: column.leadingAnchor, constant: -8),
+            lyricsView.trailingAnchor.constraint(equalTo: column.trailingAnchor, constant: 8),
+            lyricsView.topAnchor.constraint(equalTo: art.topAnchor),
+            lyricsView.bottomAnchor.constraint(equalTo: info.bottomAnchor),
             repeatOne.centerXAnchor.constraint(equalTo: repeatButton.centerXAnchor),
             repeatOne.centerYAnchor.constraint(equalTo: repeatButton.centerYAnchor)
         ])
@@ -241,6 +294,14 @@ final class NowPlayingViewController: UIViewController {
         nextButton.addAction { PlayerEngine.shared.next() }
         shuffleButton.addAction { PlayerEngine.shared.toggleShuffle() }
         repeatButton.addAction { PlayerEngine.shared.cycleRepeat() }
+        lyricsButton.addAction { [weak self] in self?.toggleLyrics() }
+        queueButton.addAction { [weak self] in
+            let nav = GlassNavigationController(rootViewController: QueueViewController())
+            nav.modalPresentationStyle = .fullScreen
+            self?.present(nav, animated: true)
+        }
+        audioButton.addAction { [weak self] in self?.presentInNav(AudioViewController()) }
+        moreButton.addAction { [weak self] in self?.showMore() }
         let swipe = UISwipeGestureRecognizer(target: self, action: #selector(close))
         swipe.direction = .down
         view.addGestureRecognizer(swipe)
@@ -254,6 +315,50 @@ final class NowPlayingViewController: UIViewController {
     deinit { NotificationCenter.default.removeObserver(self) }
 
     @objc private func close() { dismiss(animated: true) }
+
+    private func toggleLyrics() {
+        showingLyrics.toggle()
+        if showingLyrics { lyricsView.show(PlayerEngine.shared.current) }
+        lyricsView.isHidden = false
+        UIView.animate(withDuration: 0.25, animations: {
+            self.lyricsView.alpha = self.showingLyrics ? 1 : 0
+            self.art.alpha = self.showingLyrics ? 0 : 1
+            self.titleLabel.alpha = self.art.alpha; self.artistLabel.alpha = self.art.alpha; self.sourceLabel.alpha = self.art.alpha
+        }) { _ in self.lyricsView.isHidden = !self.showingLyrics }
+        refresh()
+    }
+
+    private func presentInNav(_ vc: UIViewController) {
+        let nav = GlassNavigationController(rootViewController: vc)
+        vc.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(dismissPresented))
+        nav.modalPresentationStyle = .fullScreen
+        present(nav, animated: true)
+    }
+
+    @objc private func dismissPresented() { presentedViewController?.dismiss(animated: true) }
+
+    private func showMore() {
+        guard let t = PlayerEngine.shared.current else { return }
+        let a = UIAlertController(title: t.title, message: "\(t.artist) — \(t.album)", preferredStyle: .actionSheet)
+        let albumTracks = LibraryStore.shared.albums.first { $0.tracks.contains { $0 === t } }?.tracks ?? [t]
+        a.addAction(UIAlertAction(title: "Datos y carátula del álbum", style: .default) { [weak self] _ in
+            self?.presentInNav(AlbumMetadataViewController(tracks: albumTracks))
+        })
+        a.addAction(UIAlertAction(title: "Tocar el álbum completo", style: .default) { _ in
+            if let i = albumTracks.firstIndex(where: { $0 === t }) { PlayerEngine.shared.play(albumTracks, startAt: i) }
+        })
+        a.addAction(UIAlertAction(title: "Buscar la letra otra vez", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            LyricsStore.shared.remove(t)
+            self.lyricsView.show(nil)
+            if !self.showingLyrics { self.toggleLyrics() } else { self.lyricsView.show(t) }
+        })
+        a.addAction(UIAlertAction(title: "Temporizador para dormir", style: .default) { [weak self] _ in self?.presentInNav(AudioViewController()) })
+        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
+        a.popoverPresentationController?.sourceView = moreButton
+        a.popoverPresentationController?.sourceRect = moreButton.bounds
+        present(a, animated: true)
+    }
 
     @objc private func refresh() {
         let p = PlayerEngine.shared, theme = Theme.current
@@ -275,6 +380,12 @@ final class NowPlayingViewController: UIViewController {
         repeatButton.tintColor = p.repeatMode == .off ? theme.fg3 : theme.accentText
         repeatOne.isHidden = p.repeatMode != .one
         repeatOne.textColor = theme.accentText
+        for b in [queueButton, audioButton, moreButton] { b.tintColor = theme.fg2 }
+        lyricsButton.tintColor = showingLyrics ? theme.accentText : theme.fg2
+        routePicker.tintColor = theme.fg2
+        routePicker.activeTintColor = theme.accentText
+        if showingLyrics { lyricsView.show(t) }
+        lyricsView.applyTheme()
         progress()
     }
 
@@ -283,6 +394,7 @@ final class NowPlayingViewController: UIViewController {
         let p = PlayerEngine.shared
         slider.maximumValue = Float(max(p.duration, 1))
         slider.value = Float(p.currentTime)
+        if showingLyrics { lyricsView.update(time: p.currentTime) }
         elapsed.text = formatTime(p.currentTime)
         remaining.text = "-" + formatTime(max(p.duration - p.currentTime, 0))
     }
@@ -296,5 +408,81 @@ final class NowPlayingViewController: UIViewController {
     @objc private func scrubEnd() {
         PlayerEngine.shared.seek(to: TimeInterval(slider.value))
         scrubbing = false
+    }
+}
+
+
+/// La cola: lo que está sonando y lo que sigue. Tocar salta; deslizar quita; «Ordenar» permite mover.
+final class QueueViewController: ListScreen, UITableViewDataSource, UITableViewDelegate {
+    private lazy var table = styledTable()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "A continuación"
+        table.dataSource = self
+        table.delegate = self
+        view.addSubview(table)
+        NSLayoutConstraint.activate([
+            table.topAnchor.constraint(equalTo: view.topAnchor),
+            table.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ])
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Ordenar", style: .plain, target: self, action: #selector(toggleEdit))
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: PlayerEngine.changed, object: nil)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        let i = PlayerEngine.shared.index
+        if i < PlayerEngine.shared.queue.count { table.scrollToRow(at: IndexPath(row: i, section: 0), at: .top, animated: false) }
+    }
+
+    @objc private func close() { dismiss(animated: true) }
+    @objc private func reload() { if !table.isEditing { table.reloadData() } }
+    @objc private func toggleEdit() {
+        table.setEditing(!table.isEditing, animated: true)
+        navigationItem.rightBarButtonItem?.title = table.isEditing ? "Listo" : "Ordenar"
+        if !table.isEditing { table.reloadData() }
+    }
+
+    override func applyListTheme() { table.reloadData() }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { PlayerEngine.shared.queue.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.id, for: indexPath) as! TrackCell
+        let p = PlayerEngine.shared
+        let t = p.queue[indexPath.row]
+        cell.configure(t, showNumber: false, playing: indexPath.row == p.index)
+        cell.contentView.alpha = indexPath.row < p.index ? 0.45 : 1
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        PlayerEngine.shared.jump(to: indexPath.row)
+    }
+
+    func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool { indexPath.row != PlayerEngine.shared.index }
+    func tableView(_ tableView: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool { true }
+    func tableView(_ tableView: UITableView, editingStyleForRowAt indexPath: IndexPath) -> UITableViewCell.EditingStyle {
+        tableView.isEditing ? .none : .delete
+    }
+    func tableView(_ tableView: UITableView, shouldIndentWhileEditingRowAt indexPath: IndexPath) -> Bool { false }
+
+    func tableView(_ tableView: UITableView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        PlayerEngine.shared.move(from: sourceIndexPath.row, to: destinationIndexPath.row)
+    }
+
+    func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard indexPath.row != PlayerEngine.shared.index else { return nil }
+        let del = UIContextualAction(style: .destructive, title: "Quitar") { _, _, done in
+            PlayerEngine.shared.remove(at: indexPath.row)
+            tableView.reloadData()
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [del])
     }
 }

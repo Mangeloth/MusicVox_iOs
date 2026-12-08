@@ -43,7 +43,7 @@ final class AppearanceViewController: BaseViewController {
             rows.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -4)
         ])
         rows.addArrangedSubview(switchRow("Fondo animado", "Apágalo para ahorrar batería; queda fijo con la paleta elegida.", s.backgroundOn) { Settings.shared.backgroundOn = $0 })
-        rows.addArrangedSubview(switchRow("Reactivo a la música", "Por ahora es una vista previa a 120 BPM; con el reproductor seguirá la canción.", s.reactive) { Settings.shared.reactive = $0 })
+        rows.addArrangedSubview(switchRow("Reactivo a la música", "El fondo sigue los golpes de la canción. Sin música, muestra un ritmo de ejemplo.", s.reactive) { Settings.shared.reactive = $0 })
         rows.addArrangedSubview(switchRow("Modo ligero", "Menos cuadros por segundo y cristal sin desenfoque. Recomendado en iPhone 6 y iPad mini 2.", s.lite) { Settings.shared.lite = $0 })
         stack.addArrangedSubview(card)
 

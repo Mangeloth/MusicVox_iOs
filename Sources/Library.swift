@@ -8,14 +8,18 @@ final class Track {
 
     let id: String
     let source: Source
-    let title: String
-    let artist: String
-    let album: String
-    let albumArtist: String
+    var title: String
+    var artist: String
+    var album: String
+    var albumArtist: String
+    var genre: String
+    var year: Int
     let duration: TimeInterval
-    let trackNumber: Int
+    var trackNumber: Int
     let discNumber: Int
     let dateAdded: Date
+    /// true si MusicVox le aplicó datos propios (capa solo de la app).
+    var hasOverride = false
     private var fileArtwork: UIImage?
     private var fileArtworkLoaded = false
 
@@ -30,6 +34,10 @@ final class Track {
         trackNumber = item.albumTrackNumber
         discNumber = item.discNumber
         dateAdded = item.dateAdded
+        genre = item.genre?.nonEmpty ?? ""
+        if let n = item.value(forProperty: "year") as? NSNumber, n.intValue > 0 { year = n.intValue }
+        else if let d = item.releaseDate { year = Calendar.current.component(.year, from: d) }
+        else { year = 0 }
     }
 
     init(url: URL, root: URL) {
@@ -50,6 +58,12 @@ final class Track {
                     else if let s = m.stringValue, let n = Int(s.split(separator: "/").first ?? "") { number = n }
                     else if let d = m.dataValue, d.count >= 4 { number = Int(d[3]) }
                 }
+                if (k.hasSuffix("tcon") || k.hasSuffix("gen") || k.contains("genre")), meta["genre"] == nil, let v = m.stringValue {
+                    meta["genre"] = v
+                }
+                if (k.hasSuffix("tdrc") || k.hasSuffix("tyer") || k.hasSuffix("day") || k.hasSuffix("year")), meta["year"] == nil, let v = m.stringValue {
+                    meta["year"] = v
+                }
                 if (k.hasSuffix("tpe2") || k.hasSuffix("aart") || k.contains("albumartist")), meta["albumArtist"] == nil, let v = m.stringValue {
                     meta["albumArtist"] = v
                 }
@@ -63,6 +77,9 @@ final class Track {
         duration = asset.duration.seconds.isFinite ? asset.duration.seconds : 0
         trackNumber = number
         discNumber = 1
+        genre = meta["genre"]?.nonEmpty ?? ""
+        let yearText = meta["year"] ?? meta["creationDate"] ?? ""
+        year = Int(String(yearText.prefix(4))) ?? 0
         dateAdded = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date.distantPast
     }
 
@@ -84,6 +101,11 @@ final class Track {
     }
 
     func artwork(size: CGFloat) -> UIImage? {
+        if let custom = MetadataStore.shared.cover(for: id) { return custom }
+        return originalArtwork(size: size)
+    }
+
+    func originalArtwork(size: CGFloat) -> UIImage? {
         switch source {
         case .synced(let item):
             return item.artwork?.image(at: CGSize(width: size, height: size))
@@ -178,6 +200,7 @@ final class LibraryStore {
                 }
             }
             list.append(contentsOf: LibraryStore.scanFiles(root: root))
+            for t in list { MetadataStore.shared.apply(to: t) }
             let (albums, artists) = LibraryStore.group(list)
             DispatchQueue.main.async {
                 self.tracks = list.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
@@ -191,6 +214,40 @@ final class LibraryStore {
     }
 
     private func post() { NotificationCenter.default.post(name: LibraryStore.changed, object: nil) }
+
+    /// Vuelve a agrupar sin releer (después de editar metadatos).
+    func regroup() {
+        let (a, ar) = LibraryStore.group(tracks)
+        albums = a; artists = ar
+        tracks.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        post()
+    }
+
+    func track(id: String) -> Track? { tracks.first { $0.id == id } }
+
+    /// Canciones de una lista de iTunes, en el orden de la lista.
+    func tracks(for items: [MPMediaItem]) -> [Track] {
+        var map: [String: Track] = [:]
+        for t in tracks where t.isSynced { map[t.id] = t }
+        return items.compactMap { map["s:\($0.persistentID)"] }
+    }
+
+    /// Subcarpetas y canciones dentro de una carpeta (ruta absoluta) de Documentos.
+    func folderContents(_ path: String) -> (folders: [String], tracks: [Track]) {
+        var sub = Set<String>()
+        var here: [Track] = []
+        let prefix = path.hasSuffix("/") ? path : path + "/"
+        for t in tracks {
+            guard let f = t.folderPath else { continue }
+            if f == path { here.append(t) }
+            else if f.hasPrefix(prefix) {
+                let rest = f.dropFirst(prefix.count)
+                if let first = rest.split(separator: "/").first { sub.insert(prefix + first) }
+            }
+        }
+        here.sort { ($0.trackNumber, $0.title) < ($1.trackNumber, $1.title) }
+        return (sub.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }, here)
+    }
 
     private static func scanFiles(root: URL) -> [Track] {
         let fm = FileManager.default
@@ -248,6 +305,8 @@ final class ArtworkCache {
     private let queue = DispatchQueue(label: "musicvox.artwork", qos: .userInitiated)
 
     init() { cache.countLimit = Settings.isLowEndDevice ? 150 : 600 }
+
+    func clear() { cache.removeAllObjects() }
 
     func image(for track: Track, size: CGFloat, completion: @escaping (UIImage?) -> Void) {
         let key = "\(track.id)#\(Int(size))" as NSString
