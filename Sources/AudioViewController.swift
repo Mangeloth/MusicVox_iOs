@@ -208,6 +208,9 @@ final class SettingsViewController: BaseViewController {
 
         let maint = UIStackView()
         maint.axis = .vertical
+        let (r0, t0, d0) = menuRow("Importar canciones", "Desde Archivos, iCloud Drive o USB") { [weak self] in if let s = self { MusicImporter.shared.present(from: s) } }
+        titles.append(t0); details.append(d0)
+        maint.addArrangedSubview(r0)
         let (r1, t1, d1) = menuRow("Volver a leer la biblioteca", "Si agregaste música y no aparece") { LibraryStore.shared.reload() }
         let (r2, t2, d2) = menuRow("Borrar caché de audio", "Copias temporales de canciones de iTunes") { [weak self] in
             AudioFileResolver.shared.clearCache()

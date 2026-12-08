@@ -171,10 +171,14 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
     private var folders: [String] = []
     private var folderTracks: [Track] = []
     private let flowButton = UIButton(type: .system)
+    private let importButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
         titleLabel.text = "Biblioteca"
+        importButton.setTitle("Importar", for: .normal)
+        importButton.titleLabel?.font = Fonts.body(15, .semibold)
+        importButton.addAction { [weak self] in if let s = self { MusicImporter.shared.present(from: s) } }
         flowButton.setTitle("Carrusel", for: .normal)
         flowButton.titleLabel?.font = Fonts.body(15, .semibold)
         flowButton.addAction { [weak self] in
@@ -219,8 +223,10 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         emptyCard.contentView.addSubview(es)
         emptyCard.translatesAutoresizingMaskIntoConstraints = false
 
-        let titleRow = UIStackView(arrangedSubviews: [titleLabel, flowButton])
+        let titleRow = UIStackView(arrangedSubviews: [titleLabel, importButton, flowButton])
         titleRow.alignment = .lastBaseline
+        titleRow.spacing = 14
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let header = UIStackView(arrangedSubviews: [titleRow, countLabel, segments, search])
         header.axis = .vertical; header.spacing = 8
         header.setCustomSpacing(12, after: countLabel)
@@ -282,6 +288,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         titleLabel.textColor = theme.fg
         countLabel.textColor = theme.fg2
         flowButton.tintColor = theme.accentText
+        importButton.tintColor = theme.accentText
         segments.tintColor = theme.accentText
         if #available(iOS 13.0, *) {
             segments.selectedSegmentTintColor = Theme.accent
@@ -324,7 +331,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
                 emptyBody.text = "Actívalo en Ajustes › Privacidad › Medios y Apple Music › MusicVox. Mientras, puedes copiar canciones a la carpeta de MusicVox desde la app Archivos o desde Finder/iTunes (Compartir archivos)."
             } else {
                 emptyTitle.text = "Aún no hay música"
-                emptyBody.text = "Sincroniza música desde Finder o iTunes, o copia archivos (MP3, M4A, FLAC, WAV…) a la carpeta de MusicVox en la app Archivos. Aparecen aquí solos."
+                emptyBody.text = "Sincroniza música desde Finder o iTunes, o toca «Importar» para traer canciones (MP3, M4A, FLAC, WAV…) desde la app Archivos, iCloud Drive o una memoria USB."
             }
         }
         if lib.isLoading && lib.tracks.isEmpty { spinner.startAnimating() } else { spinner.stopAnimating() }
