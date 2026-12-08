@@ -1,4 +1,5 @@
 import UIKit
+import AVKit
 
 /// Distribución tipo iPod clásico: la portada del centro de frente y las demás giradas en perspectiva.
 final class CoverFlowLayout: UICollectionViewFlowLayout {
@@ -93,17 +94,362 @@ final class CoverCell: UICollectionViewCell {
     }
 }
 
-/// Carrusel de portadas a pantalla completa (horizontal). Tocar la del centro reproduce el álbum.
+
+extension Icons {
+    /// Flecha circular para «voltear de regreso».
+    static var flipBack: UIImage { image { p in
+        p.addArc(withCenter: CGPoint(x: 12, y: 12), radius: 7.5, startAngle: -.pi * 0.2, endAngle: .pi * 1.45, clockwise: true)
+        p.move(to: CGPoint(x: 18.2, y: 4.6)); p.addLine(to: CGPoint(x: 18.3, y: 8.6)); p.addLine(to: CGPoint(x: 14.3, y: 8.4))
+    } }
+}
+
+/// Celda del reverso del álbum: número, título y duración.
+final class FlipTrackCell: UITableViewCell {
+    let number = UILabel(), title = UILabel(), time = UILabel()
+    private let pill = UIView()
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        selectionStyle = .none
+        pill.layer.cornerRadius = 7
+        pill.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(pill)
+        number.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        number.textAlignment = .right
+        number.widthAnchor.constraint(equalToConstant: 20).isActive = true
+        title.font = Fonts.body(14)
+        time.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        time.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [number, title, time])
+        row.spacing = 10; row.alignment = .center
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        NSLayoutConstraint.activate([
+            pill.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+            pill.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
+            pill.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 1),
+            pill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -1),
+            row.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 6),
+            row.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -10),
+            row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    func configure(_ t: Track, n: Int, playing: Bool) {
+        let theme = Theme.current
+        number.text = "\(n)"
+        title.text = t.title
+        time.text = formatTime(t.duration)
+        pill.backgroundColor = playing ? Theme.accent : .clear
+        let dark = UIColor(hex: 0x0B0B0D)
+        title.textColor = playing ? dark : theme.fg
+        title.font = Fonts.body(14, playing ? .semibold : .regular)
+        number.textColor = playing ? dark : theme.fg3
+        time.textColor = playing ? dark : theme.fg3
+    }
+}
+
+/// Reverso de la portada: encabezado del álbum y su lista de canciones.
+final class AlbumBackPanel: GlassView, UITableViewDataSource, UITableViewDelegate {
+    private let art = UIImageView()
+    private let title = UILabel(), subtitle = UILabel()
+    let flipButton = iconButton(Icons.flipBack, size: 36)
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let divider = UIView()
+    private var tracks: [Track] = []
+    var onPick: ((Int) -> Void)?
+
+    init() {
+        super.init(cornerRadius: 14)
+        art.layer.cornerRadius = 5; art.clipsToBounds = true; art.contentMode = .scaleAspectFill
+        art.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        art.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        title.font = Fonts.body(15, .bold)
+        subtitle.font = Fonts.body(11)
+        let texts = UIStackView(arrangedSubviews: [title, subtitle])
+        texts.axis = .vertical; texts.spacing = 1
+        let header = UIStackView(arrangedSubviews: [art, texts, flipButton])
+        header.spacing = 10; header.alignment = .center
+        header.translatesAutoresizingMaskIntoConstraints = false
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        table.backgroundColor = .clear
+        table.separatorStyle = .none
+        table.rowHeight = 30
+        table.dataSource = self; table.delegate = self
+        table.register(FlipTrackCell.self, forCellReuseIdentifier: "f")
+        table.contentInset = UIEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        table.translatesAutoresizingMaskIntoConstraints = false
+        for v in [header, divider, table] { contentView.addSubview(v) }
+        NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
+            header.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
+            header.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            divider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            divider.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 10),
+            divider.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            table.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            table.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            table.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+        ])
+        NotificationCenter.default.addObserver(self, selector: #selector(reload), name: PlayerEngine.changed, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+
+    func show(_ album: Album, image: UIImage?) {
+        tracks = album.tracks
+        art.image = image
+        title.text = album.title
+        let year = album.tracks.map { $0.year }.first { $0 > 0 }
+        let n = tracks.count
+        subtitle.text = [album.artist, year.map { "\($0)" }, "\(n) \(n == 1 ? "canción" : "canciones")"].compactMap { $0 }.joined(separator: " · ")
+        let theme = Theme.current
+        title.textColor = theme.fg; subtitle.textColor = theme.fg2
+        flipButton.tintColor = theme.fg2
+        divider.backgroundColor = theme.line
+        table.reloadData()
+        if let cur = PlayerEngine.shared.current, let i = tracks.firstIndex(where: { $0.id == cur.id }) {
+            table.layoutIfNeeded()
+            table.scrollToRow(at: IndexPath(row: i, section: 0), at: .middle, animated: false)
+        } else if !tracks.isEmpty {
+            table.setContentOffset(CGPoint(x: 0, y: -table.contentInset.top), animated: false)
+        }
+    }
+
+    @objc private func reload() { table.reloadData() }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { tracks.count }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let c = tableView.dequeueReusableCell(withIdentifier: "f", for: indexPath) as! FlipTrackCell
+        let t = tracks[indexPath.row]
+        c.configure(t, n: t.trackNumber > 0 ? t.trackNumber : indexPath.row + 1, playing: PlayerEngine.shared.current?.id == t.id)
+        return c
+    }
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) { onPick?(indexPath.row) }
+}
+
+/// Reproductor horizontal estilo iPod: portada inclinada con reflejo a la izquierda y controles a la derecha.
+final class LandscapePlayerView: UIView {
+    private let artHolder = UIView()
+    private let art = UIImageView(), reflection = UIImageView()
+    private let lyrics = LyricsView()
+    private var showingLyrics = false
+    private let position = UILabel(), title = UILabel(), artist = UILabel()
+    private let slider = UISlider()
+    private let elapsed = UILabel(), remaining = UILabel()
+    private let playButton = iconButton(Icons.play(36), size: 64)
+    private let prevButton = iconButton(Icons.previous(28), size: 52)
+    private let nextButton = iconButton(Icons.next(28), size: 52)
+    private let shuffleButton = iconButton(Icons.shuffle, size: 44)
+    private let repeatButton = iconButton(Icons.repeatAll, size: 44)
+    private let repeatOne = UILabel()
+    private let lyricsPill = PillButton(title: "Letra")
+    private let queuePill = PillButton(title: "Cola")
+    private let backPill = PillButton(title: "‹ Carrusel")
+    private let routePicker = AVRoutePickerView()
+    private let routeHolder = UIView()
+    private var scrubbing = false
+    private var artToken: String?
+    var onBack: (() -> Void)?
+    var onQueue: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        art.contentMode = .scaleAspectFill; art.clipsToBounds = true; art.layer.cornerRadius = 6
+        reflection.contentMode = .scaleAspectFill; reflection.clipsToBounds = true
+        reflection.transform = CGAffineTransform(scaleX: 1, y: -1)
+        reflection.alpha = 0.25
+        let mask = CAGradientLayer()
+        mask.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
+        mask.locations = [0.6, 1]
+        reflection.layer.mask = mask
+        artHolder.addSubview(reflection); artHolder.addSubview(art)
+        addSubview(artHolder)
+        lyrics.alpha = 0; lyrics.isHidden = true
+        addSubview(lyrics)
+
+        position.font = Fonts.body(12, .semibold)
+        title.font = Fonts.title(28); title.numberOfLines = 2; title.adjustsFontSizeToFitWidth = true; title.minimumScaleFactor = 0.6
+        artist.font = Fonts.body(17)
+        elapsed.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        remaining.font = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        remaining.textAlignment = .right
+        slider.minimumTrackTintColor = Theme.accent
+        slider.addTarget(self, action: #selector(scrubStart), for: .touchDown)
+        slider.addTarget(self, action: #selector(scrubEnd), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        slider.addTarget(self, action: #selector(scrubMove), for: .valueChanged)
+        repeatOne.text = "1"; repeatOne.font = Fonts.body(9, .bold); repeatOne.textAlignment = .center
+        repeatOne.translatesAutoresizingMaskIntoConstraints = false
+        repeatButton.addSubview(repeatOne)
+
+        let times = UIStackView(arrangedSubviews: [elapsed, remaining]); times.distribution = .fillEqually
+        let controls = UIStackView(arrangedSubviews: [shuffleButton, prevButton, playButton, nextButton, repeatButton])
+        controls.distribution = .equalSpacing; controls.alignment = .center
+        // AirPlay dentro de una píldora del mismo estilo.
+        routeHolder.layer.cornerRadius = 18
+        routeHolder.translatesAutoresizingMaskIntoConstraints = false
+        routePicker.translatesAutoresizingMaskIntoConstraints = false
+        routeHolder.addSubview(routePicker)
+        NSLayoutConstraint.activate([
+            routeHolder.widthAnchor.constraint(equalToConstant: 52), routeHolder.heightAnchor.constraint(equalToConstant: 36),
+            routePicker.centerXAnchor.constraint(equalTo: routeHolder.centerXAnchor), routePicker.centerYAnchor.constraint(equalTo: routeHolder.centerYAnchor),
+            routePicker.widthAnchor.constraint(equalToConstant: 36), routePicker.heightAnchor.constraint(equalToConstant: 36)
+        ])
+        let pills = UIStackView(arrangedSubviews: [lyricsPill, queuePill, routeHolder, backPill, UIView()])
+        pills.spacing = 10; pills.alignment = .center
+        let column = UIStackView(arrangedSubviews: [position, title, artist, slider, times, controls, pills])
+        column.axis = .vertical; column.spacing = 6
+        column.setCustomSpacing(18, after: artist)
+        column.setCustomSpacing(2, after: slider)
+        column.setCustomSpacing(10, after: times)
+        column.setCustomSpacing(14, after: controls)
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        let g = safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            column.leadingAnchor.constraint(equalTo: centerXAnchor, constant: -40),
+            column.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -28),
+            column.centerYAnchor.constraint(equalTo: g.centerYAnchor),
+            column.topAnchor.constraint(greaterThanOrEqualTo: g.topAnchor, constant: 8),
+            repeatOne.centerXAnchor.constraint(equalTo: repeatButton.centerXAnchor),
+            repeatOne.centerYAnchor.constraint(equalTo: repeatButton.centerYAnchor)
+        ])
+
+        playButton.addAction { PlayerEngine.shared.togglePlay() }
+        prevButton.addAction { PlayerEngine.shared.previous() }
+        nextButton.addAction { PlayerEngine.shared.next() }
+        shuffleButton.addAction { PlayerEngine.shared.toggleShuffle() }
+        repeatButton.addAction { PlayerEngine.shared.cycleRepeat() }
+        lyricsPill.addAction { [weak self] in self?.toggleLyrics() }
+        queuePill.addAction { [weak self] in self?.onQueue?() }
+        backPill.addAction { [weak self] in self?.onBack?() }
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swipedBack))
+        swipe.direction = .right
+        addGestureRecognizer(swipe)
+
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: PlayerEngine.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(progress), name: PlayerEngine.progress, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: Settings.changed, object: nil)
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func swipedBack() { onBack?() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let g = safeAreaLayoutGuide.layoutFrame
+        let side = min(g.height * 0.66, bounds.width * 0.34)
+        let cx = g.minX + (bounds.midX - 40 - g.minX) / 2
+        let top = g.minY + max((g.height - side * 1.22) / 2, 6)
+        artHolder.layer.transform = CATransform3DIdentity
+        artHolder.frame = CGRect(x: cx - side / 2, y: top, width: side, height: side * 1.3)
+        art.frame = CGRect(x: 0, y: 0, width: side, height: side)
+        reflection.frame = CGRect(x: 0, y: side + 3, width: side, height: side)
+        reflection.layer.mask?.frame = reflection.bounds
+        var t = CATransform3DIdentity
+        t.m34 = -1 / 900
+        artHolder.layer.transform = CATransform3DRotate(t, .pi * 0.08, 0, 1, 0)
+        lyrics.frame = CGRect(x: g.minX + 12, y: g.minY + 6, width: bounds.midX - 52 - g.minX - 12, height: g.height - 12)
+    }
+
+    private func toggleLyrics() {
+        showingLyrics.toggle()
+        if showingLyrics { lyrics.show(PlayerEngine.shared.current) }
+        lyrics.isHidden = false
+        UIView.animate(withDuration: 0.25, animations: {
+            self.lyrics.alpha = self.showingLyrics ? 1 : 0
+            self.artHolder.alpha = self.showingLyrics ? 0 : 1
+        }) { _ in self.lyrics.isHidden = !self.showingLyrics }
+        refresh()
+    }
+
+    @objc func refresh() {
+        let p = PlayerEngine.shared, theme = Theme.current
+        title.textColor = theme.fg; artist.textColor = theme.fg2; position.textColor = theme.fg3
+        elapsed.textColor = theme.fg2; remaining.textColor = theme.fg2
+        slider.maximumTrackTintColor = theme.track
+        slider.thumbTintColor = theme.fg
+        for b in [playButton, prevButton, nextButton] { b.tintColor = theme.fg }
+        playButton.setImage(p.isPlaying ? Icons.pause(36) : Icons.play(36), for: .normal)
+        shuffleButton.tintColor = p.shuffle ? theme.accentText : theme.fg3
+        repeatButton.tintColor = p.repeatMode == .off ? theme.fg3 : theme.accentText
+        repeatOne.isHidden = p.repeatMode != .one
+        repeatOne.textColor = theme.accentText
+        lyricsPill.isOn = showingLyrics
+        routeHolder.backgroundColor = theme.glass2
+        routePicker.tintColor = theme.fg
+        routePicker.activeTintColor = theme.accentText
+        lyrics.applyTheme()
+        guard let t = p.current else {
+            title.text = "Nada en reproducción"; artist.text = nil; position.text = nil
+            art.image = nil; reflection.image = nil; return
+        }
+        title.text = t.title
+        artist.text = t.artist
+        position.text = "\(p.index + 1) de \(p.queue.count) · \(t.album)"
+        if artToken != t.id {
+            artToken = t.id
+            let ph = ArtworkCache.placeholder(t.album, size: 400)
+            art.image = ph; reflection.image = ph
+            ArtworkCache.shared.image(for: t, size: 600) { [weak self] img in
+                guard let self = self, self.artToken == t.id, let img = img else { return }
+                self.art.image = img; self.reflection.image = img
+            }
+        }
+        if showingLyrics { lyrics.show(t) }
+        progress()
+    }
+
+    @objc private func progress() {
+        guard !scrubbing else { return }
+        let p = PlayerEngine.shared
+        slider.maximumValue = Float(max(p.duration, 1))
+        slider.value = Float(p.currentTime)
+        if showingLyrics { lyrics.update(time: p.currentTime) }
+        elapsed.text = formatTime(p.currentTime)
+        remaining.text = "-" + formatTime(max(p.duration - p.currentTime, 0))
+    }
+    @objc private func scrubStart() { scrubbing = true }
+    @objc private func scrubMove() {
+        elapsed.text = formatTime(TimeInterval(slider.value))
+        remaining.text = "-" + formatTime(max(PlayerEngine.shared.duration - TimeInterval(slider.value), 0))
+    }
+    @objc private func scrubEnd() {
+        PlayerEngine.shared.seek(to: TimeInterval(slider.value))
+        scrubbing = false
+    }
+}
+
+/// Carrusel de portadas a pantalla completa (horizontal), como el iPod clásico:
+/// tocar la del centro la voltea y muestra sus canciones; al elegir una aparece el reproductor horizontal.
 final class CoverFlowViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
     private let background = STGBackgroundView()
     private let layout = CoverFlowLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
+    private let info = UIStackView()
     private let closeButton = iconButton(Icons.chevronDown, size: 44)
+    private let nowPill = PillButton(title: "Reproduciendo ›", height: 34)
     private var albums: [Album] = []
     private var centered = -1
     var showsClose = false
+
+    // Volteo
+    private let dim = UIButton(type: .custom)
+    private let flipContainer = UIView()
+    private let front = UIImageView()
+    private let back = AlbumBackPanel()
+    private var flippedIndex: Int?
+    private var animating = false
+
+    // Reproductor horizontal
+    private let player = LandscapePlayerView()
+    private(set) var isShowingPlayer = false
 
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -127,17 +473,49 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         titleLabel.textAlignment = .center
         artistLabel.font = Fonts.body(15)
         artistLabel.textAlignment = .center
-        let info = UIStackView(arrangedSubviews: [titleLabel, artistLabel])
+        info.addArrangedSubview(titleLabel); info.addArrangedSubview(artistLabel)
         info.axis = .vertical; info.spacing = 2
         info.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(info)
+
+        dim.backgroundColor = UIColor(white: 0, alpha: 0.25)
+        dim.alpha = 0
+        dim.addAction { [weak self] in self?.closeAlbum() }
+        view.addSubview(dim)
+        front.contentMode = .scaleAspectFill
+        front.clipsToBounds = true
+        front.layer.cornerRadius = 4
+        back.isHidden = true
+        back.layer.shadowOpacity = 0
+        back.flipButton.addAction { [weak self] in self?.closeAlbum() }
+        back.onPick = { [weak self] i in self?.pick(i) }
+        flipContainer.addSubview(front)
+        flipContainer.addSubview(back)
+        flipContainer.isHidden = true
+        view.addSubview(flipContainer)
+
+        player.alpha = 0
+        player.isHidden = true
+        player.translatesAutoresizingMaskIntoConstraints = false
+        player.onBack = { [weak self] in self?.hidePlayer() }
+        player.onQueue = { [weak self] in
+            let nav = GlassNavigationController(rootViewController: QueueViewController())
+            nav.modalPresentationStyle = .fullScreen
+            self?.present(nav, animated: true)
+        }
+        view.addSubview(player)
+
         closeButton.isHidden = !showsClose
         closeButton.addAction { [weak self] in self?.dismiss(animated: true) }
         view.addSubview(closeButton)
+        nowPill.addAction { [weak self] in self?.showPlayer() }
+        view.addSubview(nowPill)
         let g = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: view.leadingAnchor), background.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             background.topAnchor.constraint(equalTo: view.topAnchor), background.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            player.leadingAnchor.constraint(equalTo: view.leadingAnchor), player.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            player.topAnchor.constraint(equalTo: view.topAnchor), player.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor), collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collection.topAnchor.constraint(equalTo: g.topAnchor, constant: 8),
             collection.bottomAnchor.constraint(equalTo: info.topAnchor, constant: -4),
@@ -145,20 +523,31 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             info.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
             info.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -10),
             closeButton.topAnchor.constraint(equalTo: g.topAnchor, constant: 4),
-            closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8)
+            closeButton.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 8),
+            nowPill.topAnchor.constraint(equalTo: g.topAnchor, constant: 10),
+            nowPill.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -14)
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(themeChanged), name: Settings.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(themeChanged), name: PlayerEngine.changed, object: nil)
         themeChanged()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        dim.frame = view.bounds
+        if flippedIndex != nil, !animating { flipContainer.frame = panelFrame(); layoutFlip() }
+    }
+
+    private var didInitialScroll = false
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // Empieza en el álbum que está sonando, si lo hay.
-        if let cur = PlayerEngine.shared.current, let i = albums.firstIndex(where: { $0.tracks.contains { $0.id == cur.id } }) {
+        if !didInitialScroll, let cur = PlayerEngine.shared.current, let i = albums.firstIndex(where: { $0.tracks.contains { $0.id == cur.id } }) {
             collection.setContentOffset(CGPoint(x: CGFloat(i) * layout.itemSize.width, y: 0), animated: false)
         }
+        didInitialScroll = true
         updateCentered()
     }
 
@@ -167,6 +556,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         titleLabel.textColor = theme.fg
         artistLabel.textColor = theme.fg2
         closeButton.tintColor = theme.fg
+        nowPill.isHidden = PlayerEngine.shared.current == nil || isShowingPlayer || flippedIndex != nil
     }
 
     private func updateCentered() {
@@ -186,17 +576,133 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let c = collectionView.dequeueReusableCell(withReuseIdentifier: "c", for: indexPath) as! CoverCell
         c.configure(albums[indexPath.item], side: max(layout.itemSize.height, 120))
+        c.isHidden = indexPath.item == flippedIndex
         return c
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         if indexPath.item == centered {
-            PlayerEngine.shared.play(albums[indexPath.item].tracks)
-            if let cell = collectionView.cellForItem(at: indexPath) {
-                UIView.animate(withDuration: 0.12, animations: { cell.alpha = 0.6 }) { _ in UIView.animate(withDuration: 0.2) { cell.alpha = 1 } }
-            }
+            openAlbum(indexPath.item)
         } else {
             collection.setContentOffset(CGPoint(x: CGFloat(indexPath.item) * layout.itemSize.width, y: 0), animated: true)
         }
+    }
+
+    // MARK: Volteo de la portada
+
+    private func panelFrame() -> CGRect {
+        let cf = collection.frame
+        let h = min(cf.height + 20, view.bounds.height - 24)
+        let w = min(max(h * 1.12, 300), view.bounds.width * 0.46, 380)
+        return CGRect(x: view.bounds.midX - w / 2, y: max(cf.midY - h / 2, 8), width: w, height: h)
+    }
+
+    private func layoutFlip() {
+        front.frame = flipContainer.bounds
+        back.frame = flipContainer.bounds
+    }
+
+    private func coverFrame(_ i: Int) -> CGRect? {
+        guard let cell = collection.cellForItem(at: IndexPath(item: i, section: 0)) else { return nil }
+        return cell.convert(cell.art.frame, to: view)
+    }
+
+    private func openAlbum(_ i: Int) {
+        guard !animating, flippedIndex == nil, albums.indices.contains(i) else { return }
+        guard let start = coverFrame(i), let cell = collection.cellForItem(at: IndexPath(item: i, section: 0)) as? CoverCell else { return }
+        animating = true
+        flippedIndex = i
+        front.image = cell.art.image
+        back.show(albums[i], image: cell.art.image)
+        front.isHidden = false; back.isHidden = true
+        flipContainer.frame = start
+        layoutFlip()
+        flipContainer.isHidden = false
+        cell.isHidden = true
+        collection.isScrollEnabled = false
+        themeChanged()
+        let target = panelFrame()
+        UIView.animate(withDuration: 0.25, delay: 0, options: .curveEaseOut, animations: {
+            self.dim.alpha = 1
+            self.info.alpha = 0
+            // Mientras crece, la portada se ve de frente; el contenido se ajusta en el volteo.
+            let side = min(target.width, target.height)
+            self.flipContainer.frame = CGRect(x: target.midX - side / 2, y: target.midY - side / 2, width: side, height: side)
+            self.layoutFlip()
+        }) { _ in
+            UIView.transition(with: self.flipContainer, duration: 0.45, options: [.transitionFlipFromRight], animations: {
+                self.flipContainer.frame = target
+                self.layoutFlip()
+                self.front.isHidden = true
+                self.back.isHidden = false
+            }) { _ in self.animating = false }
+        }
+    }
+
+    private func closeAlbum(completion: (() -> Void)? = nil) {
+        guard let i = flippedIndex, !animating else { completion?(); return }
+        animating = true
+        let target = coverFrame(i)
+        let cur = flipContainer.frame
+        let side = min(cur.width, cur.height)
+        UIView.transition(with: flipContainer, duration: 0.4, options: [.transitionFlipFromLeft], animations: {
+            self.flipContainer.frame = CGRect(x: cur.midX - side / 2, y: cur.midY - side / 2, width: side, height: side)
+            self.layoutFlip()
+            self.front.isHidden = false
+            self.back.isHidden = true
+        }) { _ in
+            UIView.animate(withDuration: 0.22, delay: 0, options: .curveEaseIn, animations: {
+                if let t = target { self.flipContainer.frame = t; self.layoutFlip() }
+                self.dim.alpha = 0
+                self.info.alpha = 1
+            }) { _ in
+                self.flipContainer.isHidden = true
+                self.flippedIndex = nil
+                self.collection.cellForItem(at: IndexPath(item: i, section: 0))?.isHidden = false
+                self.collection.isScrollEnabled = true
+                self.animating = false
+                self.themeChanged()
+                completion?()
+            }
+        }
+    }
+
+    private func pick(_ row: Int) {
+        guard let i = flippedIndex else { return }
+        PlayerEngine.shared.play(albums[i].tracks, startAt: row)
+        // Igual que el iPod: un momento después pasa a la pantalla de reproducción.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.closeAlbum { self?.showPlayer() }
+        }
+    }
+
+    // MARK: Reproductor horizontal
+
+    func showPlayer() {
+        guard PlayerEngine.shared.current != nil, !isShowingPlayer else { return }
+        isShowingPlayer = true
+        player.refresh()
+        player.isHidden = false
+        themeChanged()
+        UIView.animate(withDuration: 0.3) {
+            self.player.alpha = 1
+            self.collection.alpha = 0
+            self.info.alpha = 0
+        }
+    }
+
+    private func hidePlayer() {
+        guard isShowingPlayer else { return }
+        isShowingPlayer = false
+        // Vuelve con la portada de lo que está sonando al centro.
+        if let cur = PlayerEngine.shared.current, let i = albums.firstIndex(where: { $0.tracks.contains { $0.id == cur.id } }) {
+            collection.setContentOffset(CGPoint(x: CGFloat(i) * layout.itemSize.width, y: 0), animated: false)
+            updateCentered()
+        }
+        UIView.animate(withDuration: 0.3, animations: {
+            self.player.alpha = 0
+            self.collection.alpha = 1
+            self.info.alpha = 1
+        }) { _ in self.player.isHidden = true; self.themeChanged() }
     }
 }

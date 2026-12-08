@@ -435,12 +435,15 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
     /// Si existe, aparece «Editar» arriba a la derecha.
     var onEdit: (() -> Void)?
     var editTitle = "Editar"
+    /// Si existe, aparece también como botón visible bajo «Reproducir».
+    var headerEdit: String?
 
     /// Pantalla de un álbum, con acceso a sus datos y carátula.
     static func album(_ a: Album) -> TrackListViewController {
         let vc = TrackListViewController(title: a.title, subtitle: a.artist, tracks: a.tracks, numbered: true)
         let tracks = a.tracks
         vc.editTitle = "Datos"
+        vc.headerEdit = "Editar datos y carátula"
         vc.onEdit = { [weak vc] in vc?.navigationController?.pushViewController(AlbumMetadataViewController(tracks: tracks), animated: true) }
         return vc
     }
@@ -482,10 +485,17 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         buttons.spacing = 12; buttons.distribution = .fillEqually
         let header = UIStackView(arrangedSubviews: [art, titleLabel, subtitleLabel, infoLabel, buttons])
         header.axis = .vertical; header.spacing = 6; header.alignment = .center
+        if let text = headerEdit {
+            let edit = PillButton(title: text, height: 36)
+            edit.addAction { [weak self] in self?.onEdit?() }
+            header.addArrangedSubview(edit)
+            header.setCustomSpacing(10, after: buttons)
+            edit.widthAnchor.constraint(equalToConstant: 280).isActive = true
+        }
         header.setCustomSpacing(16, after: art)
         header.setCustomSpacing(14, after: infoLabel)
         header.translatesAutoresizingMaskIntoConstraints = false
-        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: headerEdit == nil ? 400 : 446))
         container.addSubview(header)
         NSLayoutConstraint.activate([
             art.widthAnchor.constraint(equalToConstant: 220), art.heightAnchor.constraint(equalToConstant: 220),

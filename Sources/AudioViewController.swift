@@ -10,12 +10,12 @@ final class AudioViewController: BaseViewController {
     private var normSwitch: UISwitch?
     private var presetPills: [(PillButton, String)] = []
     private var fadePills: [(PillButton, Double)] = []
-    private var speedPills: [(PillButton, Double)] = []
     private var sleepPills: [(PillButton, Int)] = []
-    private var bandSliders: [UISlider] = []
-    private var bandLabels: [UILabel] = []
-    private let pitchSlider = UISlider()
+    private let eqGraph = EQGraphView()
+    private let eqTop = UILabel(), eqPreset = UILabel(), eqBottom = UILabel()
+    private let speedValue = UILabel()
     private let pitchValue = UILabel()
+    private var stepButtons: [UIButton] = []
     private let note = UILabel()
     private let sleepStatus = UILabel()
 
@@ -47,29 +47,19 @@ final class AudioViewController: BaseViewController {
             return b
         }, columns: 3))
 
-        let bands = UIStackView()
-        bands.axis = .vertical; bands.spacing = 2
-        for i in 0..<10 {
-            let l = UILabel()
-            l.text = EQPreset.labels[i]
-            l.font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
-            l.widthAnchor.constraint(equalToConstant: 34).isActive = true
-            let sl = UISlider()
-            sl.minimumValue = -12; sl.maximumValue = 12
-            sl.minimumTrackTintColor = Theme.accent
-            sl.addAction(for: .valueChanged) { [weak sl] in
-                guard let sl = sl else { return }
-                var g = AudioSettings.shared.presetID == "custom" ? AudioSettings.shared.customGains : AudioSettings.shared.currentGains
-                g[i] = (sl.value * 2).rounded() / 2
-                AudioSettings.shared.customGains = g
-                if AudioSettings.shared.presetID != "custom" { AudioSettings.shared.presetID = "custom" }
-            }
-            bandSliders.append(sl); bandLabels.append(l)
-            let row = UIStackView(arrangedSubviews: [l, sl])
-            row.spacing = 10; row.alignment = .center
-            bands.addArrangedSubview(row)
+        eqGraph.onChange = { i, v in
+            var g = AudioSettings.shared.presetID == "custom" ? AudioSettings.shared.customGains : AudioSettings.shared.currentGains
+            g[i] = v
+            AudioSettings.shared.customGains = g
+            if AudioSettings.shared.presetID != "custom" { AudioSettings.shared.presetID = "custom" }
         }
-        stack.addArrangedSubview(glassCard(bands, padding: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)))
+        eqTop.font = Fonts.body(12); eqPreset.font = Fonts.body(12, .semibold); eqPreset.textAlignment = .right
+        eqBottom.font = Fonts.body(11)
+        let eqHead = UIStackView(arrangedSubviews: [eqTop, eqPreset]); eqHead.distribution = .fillEqually
+        eqGraph.heightAnchor.constraint(equalToConstant: 196).isActive = true
+        let eqCol = UIStackView(arrangedSubviews: [eqHead, eqGraph, eqBottom]); eqCol.axis = .vertical; eqCol.spacing = 6
+        eqTop.text = "+12 dB"; eqBottom.text = "−12 dB · arrastra cada barra para armar «Personal»"
+        stack.addArrangedSubview(glassCard(eqCol, padding: UIEdgeInsets(top: 14, left: 12, bottom: 10, right: 12)))
 
         // Transiciones
         stack.addArrangedSubview(section("Entre canciones"))
@@ -84,26 +74,22 @@ final class AudioViewController: BaseViewController {
         stack.addArrangedSubview(glassCard(normRow))
 
         // Velocidad y tono
-        stack.addArrangedSubview(section("Velocidad"))
-        stack.addArrangedSubview(pillGrid([("0.75×", 0.75), ("0.9×", 0.9), ("Normal", 1.0), ("1.1×", 1.1), ("1.25×", 1.25), ("1.5×", 1.5)].map { (name, v) in
-            let b = PillButton(title: name)
-            b.addAction { AudioSettings.shared.speed = v }
-            speedPills.append((b, v))
-            return b
-        }, columns: 3))
-        stack.addArrangedSubview(section("Tono"))
-        pitchSlider.minimumValue = -6; pitchSlider.maximumValue = 6
-        pitchSlider.minimumTrackTintColor = Theme.accent
-        pitchSlider.addAction(for: .valueChanged) { [weak self] in
-            guard let s = self else { return }
-            let v = Double(s.pitchSlider.value.rounded())
-            if v != AudioSettings.shared.pitch { AudioSettings.shared.pitch = v }
-        }
-        pitchValue.font = UIFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold)
-        pitchValue.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        let pitchRow = UIStackView(arrangedSubviews: [pitchSlider, pitchValue])
-        pitchRow.spacing = 12; pitchRow.alignment = .center
-        stack.addArrangedSubview(glassCard(pitchRow, padding: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)))
+        stack.addArrangedSubview(section("Velocidad y tono"))
+        let speedRow = stepperRow("Velocidad", "Sin cambiar el tono", speedValue, minus: {
+            AudioSettings.shared.speed = max(0.5, ((AudioSettings.shared.speed - 0.05) * 100).rounded() / 100)
+        }, plus: {
+            AudioSettings.shared.speed = min(2.0, ((AudioSettings.shared.speed + 0.05) * 100).rounded() / 100)
+        })
+        let pitchRow = stepperRow("Tono", "Medios tonos, sin cambiar la velocidad", pitchValue, minus: {
+            AudioSettings.shared.pitch = max(-6, AudioSettings.shared.pitch - 1)
+        }, plus: {
+            AudioSettings.shared.pitch = min(6, AudioSettings.shared.pitch + 1)
+        })
+        let reset = PillButton(title: "Volver a normal", height: 32)
+        reset.addAction { AudioSettings.shared.speed = 1; AudioSettings.shared.pitch = 0 }
+        let resetRow = UIStackView(arrangedSubviews: [UIView(), reset])
+        let sp = UIStackView(arrangedSubviews: [speedRow, pitchRow, resetRow]); sp.axis = .vertical; sp.spacing = 12
+        stack.addArrangedSubview(glassCard(sp, padding: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)))
 
         // Temporizador
         stack.addArrangedSubview(section("Temporizador para dormir"))
@@ -137,6 +123,33 @@ final class AudioViewController: BaseViewController {
         return l
     }
 
+    private func stepperRow(_ title: String, _ sub: String, _ value: UILabel, minus: @escaping () -> Void, plus: @escaping () -> Void) -> UIView {
+        let t = UILabel(); t.text = title; t.font = Fonts.body(15, .semibold)
+        let st = UILabel(); st.text = sub; st.font = Fonts.body(12); st.numberOfLines = 0
+        rowTitles.append(t); rowSubs.append(st)
+        let texts = UIStackView(arrangedSubviews: [t, st]); texts.axis = .vertical; texts.spacing = 2
+        func btn(_ s: String, _ act: @escaping () -> Void) -> UIButton {
+            let b = UIButton(type: .system)
+            b.setTitle(s, for: .normal)
+            b.titleLabel?.font = Fonts.body(20, .medium)
+            b.layer.cornerRadius = 10
+            b.translatesAutoresizingMaskIntoConstraints = false
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            b.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            b.addAction(act)
+            stepButtons.append(b)
+            return b
+        }
+        value.font = UIFont.monospacedDigitSystemFont(ofSize: 16, weight: .bold)
+        value.textAlignment = .center
+        value.widthAnchor.constraint(equalToConstant: 58).isActive = true
+        let ctl = UIStackView(arrangedSubviews: [btn("−", minus), value, btn("+", plus)])
+        ctl.spacing = 6; ctl.alignment = .center
+        ctl.setContentHuggingPriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [texts, ctl]); row.spacing = 10; row.alignment = .center
+        return row
+    }
+
     @objc private func refresh() { applyTheme() }
 
     override func applyTheme() {
@@ -149,20 +162,18 @@ final class AudioViewController: BaseViewController {
         normSwitch?.isOn = a.normalize
         presetPills.forEach { $0.0.isOn = a.eqOn && $0.1 == a.presetID }
         fadePills.forEach { $0.0.isOn = abs($0.1 - a.crossfade) < 0.01 }
-        speedPills.forEach { $0.0.isOn = abs($0.1 - a.speed) < 0.01 }
-        let gains = a.currentGains
-        for (i, sl) in bandSliders.enumerated() {
-            if !sl.isTracking { sl.value = gains[i] }
-            sl.maximumTrackTintColor = theme.track
-            sl.isEnabled = a.eqOn
-        }
-        bandLabels.forEach { $0.textColor = theme.fg2 }
-        if !pitchSlider.isTracking { pitchSlider.value = Float(a.pitch) }
-        pitchSlider.maximumTrackTintColor = theme.track
+        eqGraph.gains = a.currentGains
+        eqGraph.isEnabled = a.eqOn
+        eqGraph.alpha = a.eqOn ? 1 : 0.45
+        eqTop.textColor = theme.fg2; eqBottom.textColor = theme.fg3
+        eqPreset.text = a.eqOn ? (EQPreset.all.first { $0.id == a.presetID }?.name ?? "") : "Apagado"
+        eqPreset.textColor = theme.accentText
+        speedValue.text = abs(a.speed - 1) < 0.001 ? "1×" : String(format: "%.2f×", a.speed)
+        speedValue.textColor = theme.fg
         let p = Int(a.pitch)
-        pitchValue.text = p == 0 ? "Original" : (p > 0 ? "+\(p) semitonos" : "\(p) semitonos")
-        if p == 1 || p == -1 { pitchValue.text = (p > 0 ? "+1" : "−1") + " semitono" }
+        pitchValue.text = p == 0 ? "0" : (p > 0 ? "+\(p)" : "−\(-p)")
         pitchValue.textColor = theme.fg
+        stepButtons.forEach { $0.backgroundColor = theme.glass2; $0.tintColor = theme.fg }
         let pl = PlayerEngine.shared
         let sleepValue = pl.sleepAtTrackEnd ? -1 : (pl.sleepDate == nil ? 0 : -2)
         sleepPills.forEach { $0.0.isOn = $0.1 == sleepValue }
@@ -271,5 +282,95 @@ extension UIViewController {
         UIView.animate(withDuration: 0.2, animations: { l.alpha = 1 }) { _ in
             UIView.animate(withDuration: 0.3, delay: 1.6, options: [], animations: { l.alpha = 0 }) { _ in l.removeFromSuperview() }
         }
+    }
+}
+
+/// Ecualizador de 10 barras verticales, como en la maqueta: relleno desde el centro (0 dB) y perilla arrastrable.
+final class EQGraphView: UIControl {
+    var gains: [Float] = Array(repeating: 0, count: 10) { didSet { if active == nil { setNeedsLayout() } } }
+    var onChange: ((Int, Float) -> Void)?
+    private var tracks: [CALayer] = [], fills: [CALayer] = [], knobs: [CALayer] = [], zero = CALayer()
+    private var labels: [UILabel] = []
+    private var active: Int?
+    private let labelH: CGFloat = 16
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        zero.backgroundColor = UIColor(white: 0.5, alpha: 0.35).cgColor
+        layer.addSublayer(zero)
+        for i in 0..<10 {
+            let t = CALayer(); t.cornerRadius = 2
+            let f = CALayer(); f.cornerRadius = 3; f.backgroundColor = Theme.accent.cgColor
+            let k = CALayer(); k.cornerRadius = 9
+            k.shadowColor = UIColor.black.cgColor; k.shadowOpacity = 0.25; k.shadowRadius = 2; k.shadowOffset = CGSize(width: 0, height: 1)
+            for l in [t, f, k] { layer.addSublayer(l) }
+            tracks.append(t); fills.append(f); knobs.append(k)
+            let lb = UILabel(); lb.text = EQPreset.labels[i]; lb.font = Fonts.body(10); lb.textAlignment = .center
+            addSubview(lb); labels.append(lb)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(themed), name: Settings.changed, object: nil)
+        themed()
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func themed() {
+        let theme = Theme.current
+        tracks.forEach { $0.backgroundColor = theme.track.cgColor }
+        knobs.forEach { $0.backgroundColor = theme.fg.cgColor }
+        labels.forEach { $0.textColor = theme.fg2 }
+    }
+
+    private var area: CGRect { CGRect(x: 0, y: 9, width: bounds.width, height: bounds.height - labelH - 18) }
+    private func x(_ i: Int) -> CGFloat { bounds.width * (CGFloat(i) + 0.5) / 10 }
+    private func y(_ g: Float) -> CGFloat { area.midY - CGFloat(g / 12) * area.height / 2 }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let a = area
+        zero.frame = CGRect(x: 4, y: a.midY, width: bounds.width - 8, height: 1 / UIScreen.main.scale)
+        for i in 0..<10 {
+            let cx = x(i), ky = y(gains[i])
+            tracks[i].frame = CGRect(x: cx - 2, y: a.minY, width: 4, height: a.height)
+            fills[i].frame = CGRect(x: cx - 3, y: min(ky, a.midY), width: 6, height: abs(ky - a.midY))
+            knobs[i].frame = CGRect(x: cx - 9, y: ky - 9, width: 18, height: 18)
+            labels[i].frame = CGRect(x: cx - 18, y: bounds.height - labelH, width: 36, height: labelH)
+        }
+        CATransaction.commit()
+    }
+
+    private func gain(at p: CGPoint) -> Float {
+        let a = area
+        let v = Float((a.midY - p.y) / (a.height / 2)) * 12
+        return (max(-12, min(12, v)) * 2).rounded() / 2
+    }
+
+    // Gestos propios: así arrastrar una barra no mueve la pantalla hacia arriba o abajo.
+    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+    private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(handle(_:)))
+    private var linked = false
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if gestureRecognizers?.contains(pan) != true { addGestureRecognizer(pan); addGestureRecognizer(tap) }
+        guard !linked, window != nil else { return }
+        var v = superview
+        while let s = v, !(s is UIScrollView) { v = s.superview }
+        if let scroll = v as? UIScrollView { scroll.panGestureRecognizer.require(toFail: pan); linked = true }
+    }
+
+    @objc private func handle(_ g: UIGestureRecognizer) {
+        guard isEnabled else { return }
+        let p = g.location(in: self)
+        if g.state == .began || g === tap { active = max(0, min(9, Int(p.x / (bounds.width / 10)))) }
+        guard let i = active else { return }
+        let v = gain(at: p)
+        if v != gains[i] {
+            gains[i] = v
+            setNeedsLayout(); layoutIfNeeded()
+            onChange?(i, v)
+        }
+        if g === tap || g.state == .ended || g.state == .cancelled || g.state == .failed { active = nil }
     }
 }

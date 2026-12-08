@@ -403,7 +403,12 @@ final class MainTabBarController: UITabBarController {
                     top.present(vc, animated: true)
                 }
             } else if let cf = top as? CoverFlowViewController, !cf.showsClose {
-                cf.dismiss(animated: true)
+                // Si estaba el reproductor horizontal, al girar a vertical abre la pantalla normal.
+                let wasPlayer = cf.isShowingPlayer
+                cf.dismiss(animated: !wasPlayer) { if wasPlayer { self.openNowPlaying() } }
+            } else if top is UINavigationController, let cf = top.presentingViewController as? CoverFlowViewController, !cf.showsClose {
+                // La cola abierta desde el carrusel: ciérrala y vuelve a vertical.
+                if cf.isShowingPlayer { self.dismiss(animated: false) { self.openNowPlaying() } }
             }
         }
     }

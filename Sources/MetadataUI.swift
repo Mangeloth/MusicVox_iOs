@@ -1,26 +1,41 @@
 import UIKit
 
-/// Datos y carátula de un álbum: búsqueda en internet, edición a mano, carátula desde Fotos y restaurar.
+/// Datos y carátula de un álbum, en tres pasos: 1 buscar en internet (con términos de búsqueda editables),
+/// 2 editar a mano (álbum y cada canción), 3 carátula. Todo se guarda solo en MusicVox.
 final class AlbumMetadataViewController: BaseViewController, UIImagePickerControllerDelegate, UINavigationControllerDelegate, UITextFieldDelegate {
     private let tracks: [Track]
     private let titleLabel = UILabel()
     private let art = ArtworkView(radius: 12)
+    private let coverPreview = ArtworkView(radius: 9)
     private let current = UILabel()
     private let note = UILabel()
+    private let noteMark = UILabel()
+    // 1 · búsqueda (no cambia los datos)
+    private let searchAlbum = UITextField()
+    private let searchArtist = UITextField()
+    private let searchHint = UILabel()
+    private let searchButton = PillButton(title: "Buscar en Deezer e iTunes", height: 40)
+    private let resultsStack = UIStackView()
+    private let status = UILabel()
+    // 2 · edición a mano
     private let albumField = UITextField()
     private let artistField = UITextField()
     private let yearField = UITextField()
     private let genreField = UITextField()
-    private let searchButton = PillButton(title: "Buscar en internet", height: 42)
-    private let resultsStack = UIStackView()
-    private let status = UILabel()
+    private var numberFields: [UITextField] = []
+    private var songFields: [UITextField] = []
+    private let songsLabel = UILabel()
+    // 3 · carátula
+    private let removeCoverButton = PillButton(title: "Quitar la mía", height: 36)
+    private let restoreButton = UIButton(type: .system)
+
     private var sectionLabels: [UILabel] = []
     private var resultLabels: [(UILabel, UILabel)] = []
     private var fieldLabels: [UILabel] = []
-    private var rowLabels: [(UILabel, UILabel)] = []
+    private var fields: [UITextField] = []
 
     init(tracks: [Track]) {
-        self.tracks = tracks
+        self.tracks = tracks.sorted { ($0.trackNumber == 0 ? Int.max : $0.trackNumber) < ($1.trackNumber == 0 ? Int.max : $1.trackNumber) }
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }
@@ -31,120 +46,210 @@ final class AlbumMetadataViewController: BaseViewController, UIImagePickerContro
         titleLabel.font = Fonts.title(28)
         stack.addArrangedSubview(titleLabel)
 
-        art.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        art.heightAnchor.constraint(equalToConstant: 96).isActive = true
+        art.widthAnchor.constraint(equalToConstant: 84).isActive = true
+        art.heightAnchor.constraint(equalToConstant: 84).isActive = true
         current.numberOfLines = 0
         current.font = Fonts.body(14)
         let head = UIStackView(arrangedSubviews: [art, current])
         head.spacing = 14; head.alignment = .center
         stack.addArrangedSubview(head)
 
+        // Aviso: dónde se guarda.
+        noteMark.text = "✓"; noteMark.font = Fonts.body(18, .bold)
+        noteMark.setContentHuggingPriority(.required, for: .horizontal)
         note.numberOfLines = 0
         note.font = Fonts.body(12)
         note.text = tracks.contains { $0.isSynced }
-            ? "Es música de iTunes: los cambios solo se ven en MusicVox. Tu biblioteca y tus otros equipos no se tocan."
-            : "Los cambios se guardan en MusicVox, no dentro de los archivos. Puedes restaurarlos cuando quieras."
-        stack.addArrangedSubview(note)
+            ? "Todo se guarda al momento y solo en MusicVox. Apple Music, iTunes y tus otros equipos no cambian. Puedes restaurar cuando quieras."
+            : "Todo se guarda al momento y solo en MusicVox, no dentro de tus archivos. Puedes restaurar cuando quieras."
+        let noteRow = UIStackView(arrangedSubviews: [noteMark, note]); noteRow.spacing = 10; noteRow.alignment = .center
+        stack.addArrangedSubview(glassCard(noteRow, padding: UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)))
 
-        // Campos
-        stack.addArrangedSubview(section("Datos"))
         let rep = tracks.first
-        let fields = UIStackView()
-        fields.axis = .vertical; fields.spacing = 8
-        for (label, field, value, keyboard) in [("Álbum", albumField, rep?.album ?? "", UIKeyboardType.default),
-                                                ("Artista", artistField, rep?.albumArtist ?? "", .default),
-                                                ("Año", yearField, (rep?.year ?? 0) > 0 ? "\(rep!.year)" : "", .numberPad),
-                                                ("Género", genreField, rep?.genre ?? "", .default)] {
-            let l = UILabel()
-            l.text = label; l.font = Fonts.body(12, .semibold)
-            l.widthAnchor.constraint(equalToConstant: 62).isActive = true
-            fieldLabels.append(l)
-            field.text = value
-            field.font = Fonts.body(16)
-            field.keyboardType = keyboard
-            field.clearButtonMode = .whileEditing
-            field.returnKeyType = .done
-            field.delegate = self
-            let row = UIStackView(arrangedSubviews: [l, field])
-            row.spacing = 8; row.alignment = .center
-            row.heightAnchor.constraint(equalToConstant: 36).isActive = true
-            fields.addArrangedSubview(row)
-        }
-        stack.addArrangedSubview(glassCard(fields, padding: UIEdgeInsets(top: 8, left: 14, bottom: 8, right: 10)))
-        let save = PillButton(title: "Guardar cambios", height: 40)
-        save.addAction { [weak self] in self?.saveManual() }
-        stack.addArrangedSubview(save)
+        let albumArtist = rep?.albumArtist.nonEmpty ?? rep?.artist ?? ""
 
-        // Internet
-        stack.addArrangedSubview(section("Buscar carátula y datos"))
+        // 1 · Buscar en internet
+        stack.addArrangedSubview(section("1 · Buscar en internet"))
+        searchHint.text = "¿No aparece? Corrige aquí cómo buscarlo: solo cambia la búsqueda, no tus datos."
+        searchHint.font = Fonts.body(11); searchHint.numberOfLines = 0
         searchButton.isOn = true
         searchButton.addAction { [weak self] in self?.search() }
-        stack.addArrangedSubview(searchButton)
-        status.font = Fonts.body(13)
-        status.numberOfLines = 0
+        let s1 = UIStackView(arrangedSubviews: [labeled("Álbum", setup(searchAlbum, rep?.album ?? "", .default, .search)),
+                                                labeled("Artista", setup(searchArtist, albumArtist, .default, .search)),
+                                                searchHint, searchButton])
+        s1.axis = .vertical; s1.spacing = 8
+        stack.addArrangedSubview(glassCard(s1, padding: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)))
+        status.font = Fonts.body(13); status.numberOfLines = 0; status.isHidden = true
         stack.addArrangedSubview(status)
-        resultsStack.axis = .vertical
-        resultsStack.spacing = 8
+        resultsStack.axis = .vertical; resultsStack.spacing = 8
         stack.addArrangedSubview(resultsStack)
 
-        // Otras acciones
-        stack.addArrangedSubview(section("Más"))
-        let more = UIStackView()
-        more.axis = .vertical
-        let (r1, a1, b1) = menuRow("Carátula desde Fotos", "Elige una imagen de tu carrete") { [weak self] in self?.pickPhoto() }
-        let (r2, a2, b2) = menuRow("Restaurar originales", "Quita todo lo que MusicVox cambió en este álbum") { [weak self] in self?.confirmRestore() }
-        rowLabels = [(a1, b1), (a2, b2)]
-        more.addArrangedSubview(r1); more.addArrangedSubview(r2)
-        stack.addArrangedSubview(glassCard(more, padding: UIEdgeInsets(top: 2, left: 16, bottom: 2, right: 12)))
+        // 2 · Editar a mano
+        stack.addArrangedSubview(section("2 · Editar a mano"))
+        let yearGenre = UIStackView(arrangedSubviews: [labeled("Año", setup(yearField, "", .numberPad), width: 40),
+                                                       labeled("Género", setup(genreField, rep?.genre ?? "", .default), width: 54)])
+        yearGenre.spacing = 10
+        yearField.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        songsLabel.text = tracks.count == 1 ? "Canción" : "Canciones"
+        songsLabel.font = Fonts.body(12, .semibold)
+        let s2 = UIStackView(arrangedSubviews: [labeled("Álbum", setup(albumField, rep?.album ?? "", .default)),
+                                                labeled("Artista", setup(artistField, albumArtist, .default)),
+                                                yearGenre, songsLabel])
+        s2.axis = .vertical; s2.spacing = 8
+        s2.setCustomSpacing(14, after: yearGenre)
+        for (i, t) in tracks.enumerated() {
+            let n = setup(UITextField(), t.trackNumber > 0 ? "\(t.trackNumber)" : "", .numberPad)
+            n.textAlignment = .center
+            n.placeholder = "\(i + 1)"
+            n.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            let title = setup(UITextField(), t.title, .default)
+            numberFields.append(n); songFields.append(title)
+            let row = UIStackView(arrangedSubviews: [n, title]); row.spacing = 8
+            s2.addArrangedSubview(row)
+        }
+        let save = PillButton(title: "Guardar cambios", height: 40)
+        save.isOn = true
+        save.addAction { [weak self] in self?.saveManual() }
+        s2.setCustomSpacing(14, after: s2.arrangedSubviews.last!)
+        s2.addArrangedSubview(save)
+        stack.addArrangedSubview(glassCard(s2, padding: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)))
+
+        // 3 · Carátula
+        stack.addArrangedSubview(section("3 · Carátula"))
+        coverPreview.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        coverPreview.heightAnchor.constraint(equalToConstant: 76).isActive = true
+        let photos = PillButton(title: "Elegir de Fotos", height: 36)
+        photos.addAction { [weak self] in self?.pickPhoto() }
+        removeCoverButton.addAction { [weak self] in
+            guard let self = self else { return }
+            MetadataStore.shared.removeCover(for: self.tracks)
+            LibraryStore.shared.regroup()
+            self.refreshHeader()
+            self.toast("Volvió la carátula original")
+        }
+        let coverButtons = UIStackView(arrangedSubviews: [photos, removeCoverButton]); coverButtons.axis = .vertical; coverButtons.spacing = 8
+        let s3 = UIStackView(arrangedSubviews: [coverPreview, coverButtons]); s3.spacing = 12; s3.alignment = .center
+        stack.addArrangedSubview(glassCard(s3, padding: UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)))
+
+        restoreButton.setTitle("Restaurar originales", for: .normal)
+        restoreButton.titleLabel?.font = Fonts.body(14, .semibold)
+        restoreButton.addAction { [weak self] in self?.confirmRestore() }
+        stack.setCustomSpacing(18, after: stack.arrangedSubviews.last!)
+        stack.addArrangedSubview(restoreButton)
 
         refreshHeader()
+        fillManual()
         applyTheme()
+    }
+
+    // MARK: Ayudantes de interfaz
+
+    private func setup(_ f: UITextField, _ value: String, _ keyboard: UIKeyboardType, _ ret: UIReturnKeyType = .done) -> UITextField {
+        f.text = value
+        f.font = Fonts.body(15)
+        f.keyboardType = keyboard
+        f.returnKeyType = ret
+        f.clearButtonMode = keyboard == .numberPad ? .never : .whileEditing
+        f.autocorrectionType = .no
+        f.delegate = self
+        f.layer.cornerRadius = 9
+        f.layer.borderWidth = 1 / UIScreen.main.scale
+        f.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)); f.leftViewMode = .always
+        f.translatesAutoresizingMaskIntoConstraints = false
+        f.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        fields.append(f)
+        return f
+    }
+
+    private func labeled(_ text: String, _ field: UITextField, width: CGFloat = 56) -> UIView {
+        let l = UILabel()
+        l.text = text; l.font = Fonts.body(12, .semibold)
+        l.widthAnchor.constraint(equalToConstant: width).isActive = true
+        fieldLabels.append(l)
+        let row = UIStackView(arrangedSubviews: [l, field]); row.spacing = 8; row.alignment = .center
+        return row
     }
 
     private func section(_ text: String) -> UILabel {
         let l = makeSection(text)
-        if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(22, after: last) }
+        if let last = stack.arrangedSubviews.last { stack.setCustomSpacing(24, after: last) }
         sectionLabels.append(l)
         return l
     }
 
     private func refreshHeader() {
         let rep = tracks.first
-        art.load(rep, size: 96, fallback: rep?.album ?? "♪")
-        var lines = ["\(rep?.album ?? "")", rep?.albumArtist ?? ""]
+        art.load(rep, size: 84, fallback: rep?.album ?? "♪")
+        coverPreview.load(rep, size: 76, fallback: rep?.album ?? "♪")
+        var lines = ["\(rep?.album ?? "")", rep?.albumArtist.nonEmpty ?? rep?.artist ?? ""]
         var extra: [String] = []
         if let y = rep?.year, y > 0 { extra.append("\(y)") }
         if let g = rep?.genre, !g.isEmpty { extra.append(g) }
-        extra.append("\(tracks.count) canciones")
+        extra.append("\(tracks.count) \(tracks.count == 1 ? "canción" : "canciones")")
         lines.append(extra.joined(separator: " · "))
         current.text = lines.joined(separator: "\n")
+        let mine = MetadataStore.shared.hasCover(tracks)
+        removeCoverButton.isEnabled = mine
+        removeCoverButton.alpha = mine ? 1 : 0.4
     }
 
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool { textField.resignFirstResponder(); return true }
+    /// Pone en «Editar a mano» los datos actuales.
+    private func fillManual() {
+        let rep = tracks.first
+        albumField.text = rep?.album
+        artistField.text = rep?.albumArtist.nonEmpty ?? rep?.artist
+        yearField.text = (rep?.year ?? 0) > 0 ? "\(rep!.year)" : ""
+        genreField.text = rep?.genre
+        for (i, t) in tracks.enumerated() {
+            numberFields[i].text = t.trackNumber > 0 ? "\(t.trackNumber)" : ""
+            songFields[i].text = t.title
+        }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        if textField === searchAlbum || textField === searchArtist { search() }
+        return true
+    }
+
+    // MARK: Acciones
 
     private func saveManual() {
         view.endEditing(true)
         let album = albumField.text?.nonEmpty, artist = artistField.text?.nonEmpty
         let year = Int(yearField.text ?? ""), genre = genreField.text?.nonEmpty
-        MetadataStore.shared.update(tracks) { o, _ in
-            if let v = album { o.album = v }
-            if let v = artist { o.albumArtist = v }
-            if let v = year { o.year = v }
-            if let v = genre { o.genre = v }
+        var perSong: [String: (String?, Int?)] = [:]
+        for (i, t) in tracks.enumerated() {
+            let title = songFields[i].text?.nonEmpty
+            let num = Int(numberFields[i].text ?? "")
+            perSong[t.id] = (title != t.title ? title : nil, num != nil && num != t.trackNumber ? num : nil)
+        }
+        MetadataStore.shared.update(tracks) { o, t in
+            if let v = album, v != t.album { o.album = v }
+            if let v = artist, v != t.albumArtist { o.albumArtist = v }
+            if let v = year, v != t.year { o.year = v }
+            if let v = genre, v != t.genre { o.genre = v }
+            if let ps = perSong[t.id] {
+                if let v = ps.0 { o.title = v }
+                if let v = ps.1 { o.trackNumber = v }
+            }
         }
         LibraryStore.shared.regroup()
         refreshHeader()
-        toast("Guardado")
+        toast("Guardado en MusicVox")
     }
 
     private func search() {
         view.endEditing(true)
+        status.isHidden = false
         status.text = "Buscando en Deezer e iTunes…"
         resultsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         resultLabels.removeAll()
-        MetaSearch.searchAlbums(album: albumField.text ?? "", artist: artistField.text ?? "") { [weak self] results in
+        MetaSearch.searchAlbums(album: searchAlbum.text ?? "", artist: searchArtist.text ?? "") { [weak self] results in
             guard let self = self else { return }
-            self.status.text = results.isEmpty ? "Sin resultados. Prueba corregir el nombre del álbum o del artista." : "Toca el que corresponda:"
+            self.status.text = results.isEmpty
+                ? "Sin resultados. Prueba escribir el álbum o el artista de otra forma (sin «Deluxe», sin acentos, solo una palabra clave…)."
+                : "Elige el que corresponda:"
             for c in results.prefix(12) { self.resultsStack.addArrangedSubview(self.resultRow(c)) }
             self.applyTheme()
         }
@@ -153,6 +258,7 @@ final class AlbumMetadataViewController: BaseViewController, UIImagePickerContro
     private func resultRow(_ c: AlbumCandidate) -> UIView {
         let thumb = UIImageView()
         thumb.layer.cornerRadius = 8; thumb.clipsToBounds = true
+        thumb.contentMode = .scaleAspectFill
         thumb.backgroundColor = Theme.current.glass2
         thumb.translatesAutoresizingMaskIntoConstraints = false
         thumb.widthAnchor.constraint(equalToConstant: 60).isActive = true
@@ -166,39 +272,41 @@ final class AlbumMetadataViewController: BaseViewController, UIImagePickerContro
         info.append(c.source.rawValue)
         d.text = info.joined(separator: " · "); d.font = Fonts.body(12); d.numberOfLines = 2
         resultLabels.append((t, d))
-        let texts = UIStackView(arrangedSubviews: [t, d])
+        let all = PillButton(title: "Usar todo", height: 30)
+        all.titleLabel?.font = Fonts.body(12, .semibold)
+        all.isOn = true
+        all.addAction { [weak self] in self?.useAll(c) }
+        let coverOnly = PillButton(title: "Solo carátula", height: 30)
+        coverOnly.titleLabel?.font = Fonts.body(12, .semibold)
+        coverOnly.addAction { [weak self] in self?.useCover(c) }
+        let buttons = UIStackView(arrangedSubviews: [all, coverOnly, UIView()]); buttons.spacing = 8
+        let texts = UIStackView(arrangedSubviews: [t, d, buttons])
         texts.axis = .vertical; texts.spacing = 2
+        texts.setCustomSpacing(8, after: d)
         let row = UIStackView(arrangedSubviews: [thumb, texts])
         row.spacing = 12; row.alignment = .center
-        row.isUserInteractionEnabled = false
-        let control = UIControl()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        control.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: control.leadingAnchor), row.trailingAnchor.constraint(equalTo: control.trailingAnchor),
-            row.topAnchor.constraint(equalTo: control.topAnchor, constant: 8), row.bottomAnchor.constraint(equalTo: control.bottomAnchor, constant: -8)
-        ])
-        control.addAction { [weak self] in self?.confirm(c) }
-        return glassCard(control, padding: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10))
+        return glassCard(row, padding: UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10))
     }
 
-    private func confirm(_ c: AlbumCandidate) {
-        let a = UIAlertController(title: c.title, message: "Se usará la carátula, el nombre del álbum y del artista, el año y el género de \(c.source.rawValue). Los números de pista solo se agregan donde falten.", preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
-        a.addAction(UIAlertAction(title: "Aplicar", style: .default) { [weak self] _ in
+    private func useAll(_ c: AlbumCandidate) {
+        status.text = "Aplicando \(c.title)…"
+        MetaSearch.apply(c, to: tracks) { [weak self] _ in
             guard let self = self else { return }
-            self.status.text = "Descargando carátula…"
-            MetaSearch.apply(c, to: self.tracks) { _ in
-                self.status.text = "Listo."
-                self.albumField.text = self.tracks.first?.album
-                self.artistField.text = self.tracks.first?.albumArtist
-                self.yearField.text = (self.tracks.first?.year ?? 0) > 0 ? "\(self.tracks.first!.year)" : ""
-                self.genreField.text = self.tracks.first?.genre
-                self.refreshHeader()
-                self.toast("Álbum actualizado")
-            }
-        })
-        present(a, animated: true)
+            self.status.text = "Listo: se usaron los datos y la carátula de \(c.source.rawValue)."
+            self.fillManual()
+            self.refreshHeader()
+            self.toast("Álbum actualizado")
+        }
+    }
+
+    private func useCover(_ c: AlbumCandidate) {
+        status.text = "Descargando carátula…"
+        MetaSearch.applyCover(c, to: tracks) { [weak self] ok in
+            guard let self = self else { return }
+            self.status.text = ok ? "Listo: solo se cambió la carátula." : "No se pudo descargar la carátula."
+            self.refreshHeader()
+            if ok { self.toast("Carátula guardada") }
+        }
     }
 
     private func pickPhoto() {
@@ -218,7 +326,7 @@ final class AlbumMetadataViewController: BaseViewController, UIImagePickerContro
     }
 
     private func confirmRestore() {
-        let a = UIAlertController(title: "Restaurar originales", message: "Se quitan la carátula y los datos que MusicVox agregó a este álbum.", preferredStyle: .alert)
+        let a = UIAlertController(title: "Restaurar originales", message: "Se quitan la carátula y todos los datos que cambiaste en MusicVox para este álbum.", preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancelar", style: .cancel))
         a.addAction(UIAlertAction(title: "Restaurar", style: .destructive) { [weak self] _ in
             guard let self = self else { return }
@@ -232,15 +340,21 @@ final class AlbumMetadataViewController: BaseViewController, UIImagePickerContro
         let theme = Theme.current
         titleLabel.textColor = theme.fg
         current.textColor = theme.fg
-        note.textColor = theme.fg3
+        note.textColor = theme.fg2
+        noteMark.textColor = UIColor(hex: 0x34C759)
         status.textColor = theme.fg2
+        searchHint.textColor = theme.fg3
+        songsLabel.textColor = theme.fg2
         sectionLabels.forEach { $0.textColor = theme.fg2 }
         fieldLabels.forEach { $0.textColor = theme.fg2 }
-        for f in [albumField, artistField, yearField, genreField] {
+        for f in fields {
             f.textColor = theme.fg
+            f.backgroundColor = theme.glass2
+            f.layer.borderColor = theme.line.cgColor
             f.keyboardAppearance = theme.dark ? .dark : .light
         }
-        for (a, b) in resultLabels + rowLabels { a.textColor = theme.fg; b.textColor = theme.fg2 }
+        restoreButton.tintColor = theme.accentText
+        for (a, b) in resultLabels { a.textColor = theme.fg; b.textColor = theme.fg2 }
     }
 }
 

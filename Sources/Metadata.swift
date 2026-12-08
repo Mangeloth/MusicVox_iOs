@@ -80,6 +80,14 @@ final class MetadataStore {
         ArtworkCache.shared.clear()
     }
 
+    /// Quita solo la carátula que MusicVox puso (vuelve la original).
+    func removeCover(for tracks: [Track]) {
+        update(tracks) { o, _ in o.cover = nil }
+        ArtworkCache.shared.clear()
+    }
+
+    func hasCover(_ tracks: [Track]) -> Bool { tracks.contains { override(for: $0.id)?.cover != nil } }
+
     /// Quita todo lo que MusicVox agregó a estas canciones.
     func restore(_ tracks: [Track]) {
         lock.lock()
@@ -232,6 +240,17 @@ enum MetaSearch {
     }
 
     /// Aplica un resultado a un álbum de la biblioteca: datos del álbum, carátula y números de pista que falten.
+    /// Solo la carátula del resultado, sin tocar los datos.
+    static func applyCover(_ c: AlbumCandidate, to tracks: [Track], completion: @escaping (Bool) -> Void) {
+        guard let cover = c.coverURL ?? c.thumbURL else { completion(false); return }
+        image(cover) { img in
+            guard let img = img else { completion(false); return }
+            MetadataStore.shared.setCover(img, for: tracks)
+            LibraryStore.shared.regroup()
+            completion(true)
+        }
+    }
+
     static func apply(_ c: AlbumCandidate, to tracks: [Track], completion: @escaping (Bool) -> Void) {
         details(c) { det in
             MetadataStore.shared.update(tracks) { o, t in
