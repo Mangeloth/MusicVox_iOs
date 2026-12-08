@@ -29,6 +29,9 @@ final class PlayerEngine: NSObject {
     private let systemPlayer = MPMusicPlayerController.applicationQueuePlayer
     private(set) var usingSystem = false
     private var systemStarted = false
+    private var systemLastTime: TimeInterval = 0
+    private var stallSince: CFTimeInterval?     // la canción ya llegó al final y nada arrancó
+    private var prepareFailedIndex: Int?
 
     // Motor propio
     private let engine = AVAudioEngine()
@@ -362,6 +365,9 @@ final class PlayerEngine: NSObject {
         let token = loadToken
         cancelPrepared()
         stopDeck(active)
+        stallSince = nil
+        prepareFailedIndex = nil
+        systemLastTime = 0
         if usingSystem { systemPlayer.stop(); usingSystem = false }
         isPlaying = true
         isLoading = true
@@ -421,13 +427,13 @@ final class PlayerEngine: NSObject {
         AudioFileResolver.shared.resolve(t) { [weak self] url in
             guard let self = self, self.preparing, token == self.loadToken, self.isPlaying, !self.usingSystem else { return }
             self.preparing = false
-            guard let url = url, self.load(t, url: url, into: other, from: 0) else { return } // se tocará al terminar la actual
+            guard let url = url, self.load(t, url: url, into: other, from: 0) else { self.prepareFailedIndex = n; return } // se tocará al terminar la actual
             let remaining = max(self.duration - self.position(of: self.active), 0) / max(AudioSettings.shared.speed, 0.1)
             let xf = min(AudioSettings.shared.crossfade, max(remaining - 0.2, 0))
             let startIn = max(remaining - xf, 0.05)
             let host = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: startIn)
             self.decks[other].startHost = host
-            self.nodes[other].volume = xf > 0 ? 0 : 1
+            self.nodes[other].volume = xf > 0.05 ? 0 : 1
             self.nodes[other].play(at: AVAudioTime(hostTime: host))
             self.preparedIndex = n
         }
@@ -444,15 +450,27 @@ final class PlayerEngine: NSObject {
         if usingSystem {
             let state = systemPlayer.playbackState
             if state == .playing { systemStarted = true }
-            if systemStarted && (state == .stopped || (state == .paused && systemPlayer.nowPlayingItem == nil)) {
+            let t = systemPlayer.currentPlaybackTime.isFinite ? systemPlayer.currentPlaybackTime : 0
+            let d = current?.duration ?? 0
+            // El reproductor del sistema, al acabar, a veces solo se pausa y regresa al inicio.
+            let reachedEnd = d > 0 && systemLastTime >= d - 1.5 && (t < 1 || state != .playing)
+            if state == .playing { systemLastTime = t }
+            if systemStarted && (state == .stopped || (state == .paused && systemPlayer.nowPlayingItem == nil) || reachedEnd) {
                 systemStarted = false
+                systemLastTime = 0
                 trackFinished()
                 return
             }
         } else if decks[active].file != nil {
             let xf = AudioSettings.shared.crossfade
             let remaining = (duration - position(of: active)) / max(AudioSettings.shared.speed, 0.1)
-            if preparedIndex == nil && !preparing && remaining <= xf + 3 && !sleepAtTrackEnd { prepareNext() }
+            if preparedIndex == nil && !preparing && remaining <= xf + 3 && !sleepAtTrackEnd && prepareFailedIndex != nextIndex { prepareNext() }
+            // Red de seguridad: si la canción ya terminó y la siguiente no entró, se arranca a mano.
+            if preparedIndex == nil && !isLoading && remaining <= 0.05 {
+                if let since = stallSince {
+                    if now - since > 0.6 { stallSince = nil; trackFinished(); return }
+                } else { stallSince = now }
+            } else { stallSince = nil }
 
             let host = mach_absolute_time()
             if let n = preparedIndex, host >= decks[1 - active].startHost {

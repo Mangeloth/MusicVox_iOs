@@ -193,6 +193,15 @@ final class MiniPlayerView: GlassView {
 final class NowPlayingViewController: UIViewController {
     private let background = STGBackgroundView()
     private let art = ArtworkView(radius: 14)
+    // Portada tipo carrusel: deslizar cambia de canción, tocar voltea a la info.
+    private let artHost = UIView()
+    private let prevArt = ArtworkView(radius: 14)
+    private let nextArt = ArtworkView(radius: 14)
+    private let back = UIView()
+    private let backStack = UIStackView()
+    private var flipped = false
+    private var shownTrackId: String?
+    fileprivate var artHostView: UIView { artHost }
     private let titleLabel = UILabel()
     private let artistLabel = UILabel()
     private let slider = UISlider()
@@ -248,9 +257,10 @@ final class NowPlayingViewController: UIViewController {
         routePicker.heightAnchor.constraint(equalToConstant: 44).isActive = true
         let tools = UIStackView(arrangedSubviews: [lyricsButton, queueButton, routePicker, audioButton, moreButton])
         tools.axis = .horizontal; tools.distribution = .equalSpacing; tools.alignment = .center
-        let column = UIStackView(arrangedSubviews: [art, info, slider, times, controls, tools])
+        setupArtHost()
+        let column = UIStackView(arrangedSubviews: [artHost, info, slider, times, controls, tools])
         column.axis = .vertical; column.spacing = 14
-        column.setCustomSpacing(26, after: art)
+        column.setCustomSpacing(26, after: artHost)
         column.setCustomSpacing(4, after: slider)
         column.setCustomSpacing(18, after: times)
         column.setCustomSpacing(14, after: controls)
@@ -262,7 +272,7 @@ final class NowPlayingViewController: UIViewController {
         view.addSubview(lyricsView)
 
         let g = view.safeAreaLayoutGuide
-        let artSide = art.widthAnchor.constraint(equalTo: column.widthAnchor)
+        let artSide = artHost.widthAnchor.constraint(equalTo: column.widthAnchor)
         artSide.priority = UILayoutPriority(750)
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: view.leadingAnchor), background.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -275,11 +285,11 @@ final class NowPlayingViewController: UIViewController {
             column.widthAnchor.constraint(lessThanOrEqualToConstant: 460),
             column.topAnchor.constraint(greaterThanOrEqualTo: closeButton.bottomAnchor, constant: 4),
             column.bottomAnchor.constraint(lessThanOrEqualTo: g.bottomAnchor, constant: -12),
-            art.heightAnchor.constraint(equalTo: art.widthAnchor),
+            artHost.heightAnchor.constraint(equalTo: artHost.widthAnchor),
             artSide,
             lyricsView.leadingAnchor.constraint(equalTo: column.leadingAnchor, constant: -8),
             lyricsView.trailingAnchor.constraint(equalTo: column.trailingAnchor, constant: 8),
-            lyricsView.topAnchor.constraint(equalTo: art.topAnchor),
+            lyricsView.topAnchor.constraint(equalTo: artHost.topAnchor),
             lyricsView.bottomAnchor.constraint(equalTo: info.bottomAnchor),
             repeatOne.centerXAnchor.constraint(equalTo: repeatButton.centerXAnchor),
             repeatOne.centerYAnchor.constraint(equalTo: repeatButton.centerYAnchor)
@@ -316,14 +326,180 @@ final class NowPlayingViewController: UIViewController {
 
     @objc private func close() { dismiss(animated: true) }
 
+    // MARK: Portada: carrusel y vuelta
+
+    private func setupArtHost() {
+        artHost.translatesAutoresizingMaskIntoConstraints = false
+        for a in [prevArt, nextArt] {
+            a.translatesAutoresizingMaskIntoConstraints = true
+            a.alpha = 0
+            artHost.addSubview(a)
+        }
+        artHost.addSubview(art)
+        back.layer.cornerRadius = 14
+        back.clipsToBounds = true
+        back.isHidden = true
+        back.translatesAutoresizingMaskIntoConstraints = false
+        backStack.axis = .vertical
+        backStack.spacing = 6
+        backStack.translatesAutoresizingMaskIntoConstraints = false
+        back.addSubview(backStack)
+        artHost.addSubview(back)
+        NSLayoutConstraint.activate([
+            art.leadingAnchor.constraint(equalTo: artHost.leadingAnchor), art.trailingAnchor.constraint(equalTo: artHost.trailingAnchor),
+            art.topAnchor.constraint(equalTo: artHost.topAnchor), art.bottomAnchor.constraint(equalTo: artHost.bottomAnchor),
+            back.leadingAnchor.constraint(equalTo: artHost.leadingAnchor), back.trailingAnchor.constraint(equalTo: artHost.trailingAnchor),
+            back.topAnchor.constraint(equalTo: artHost.topAnchor), back.bottomAnchor.constraint(equalTo: artHost.bottomAnchor),
+            backStack.leadingAnchor.constraint(equalTo: back.leadingAnchor, constant: 22),
+            backStack.trailingAnchor.constraint(equalTo: back.trailingAnchor, constant: -22),
+            backStack.centerYAnchor.constraint(equalTo: back.centerYAnchor),
+            backStack.topAnchor.constraint(greaterThanOrEqualTo: back.topAnchor, constant: 16)
+        ])
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(artPanned(_:)))
+        pan.delegate = self
+        artHost.addGestureRecognizer(pan)
+        artHost.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(artTapped)))
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let b = artHost.bounds
+        prevArt.bounds = CGRect(origin: .zero, size: b.size)
+        nextArt.bounds = prevArt.bounds
+        prevArt.center = CGPoint(x: b.midX - b.width - 24, y: b.midY)
+        nextArt.center = CGPoint(x: b.midX + b.width + 24, y: b.midY)
+    }
+
+    private var neighborIndices: (prev: Int?, next: Int?) {
+        let p = PlayerEngine.shared
+        let n = p.queue.count
+        guard n > 1 else { return (nil, nil) }
+        let prev = p.index > 0 ? p.index - 1 : (p.repeatMode == .all ? n - 1 : nil)
+        let next = p.index + 1 < n ? p.index + 1 : (p.repeatMode == .all ? 0 : nil)
+        return (prev, next)
+    }
+
+    private func loadNeighbors() {
+        let p = PlayerEngine.shared, nb = neighborIndices
+        if let i = nb.prev { prevArt.load(p.queue[i], size: 600, fallback: p.queue[i].album) } else { prevArt.image = nil }
+        if let i = nb.next { nextArt.load(p.queue[i], size: 600, fallback: p.queue[i].album) } else { nextArt.image = nil }
+    }
+
+    private func setSlide(_ dx: CGFloat) {
+        let w = max(artHost.bounds.width, 1)
+        let t = CGAffineTransform(translationX: dx, y: 0)
+        let k = min(abs(dx) / w, 1)
+        art.transform = t.scaledBy(x: 1 - 0.12 * k, y: 1 - 0.12 * k)
+        back.transform = art.transform
+        prevArt.transform = t.scaledBy(x: 0.88 + 0.12 * (dx > 0 ? k : 0), y: 0.88 + 0.12 * (dx > 0 ? k : 0))
+        nextArt.transform = t.scaledBy(x: 0.88 + 0.12 * (dx < 0 ? k : 0), y: 0.88 + 0.12 * (dx < 0 ? k : 0))
+        prevArt.alpha = dx > 0 ? 0.4 + 0.6 * k : 0
+        nextArt.alpha = dx < 0 ? 0.4 + 0.6 * k : 0
+    }
+
+    @objc private func artPanned(_ g: UIPanGestureRecognizer) {
+        let w = max(artHost.bounds.width, 1)
+        let nb = neighborIndices
+        var dx = g.translation(in: artHost).x
+        // Sin canción de ese lado: resistencia como en el borde de una lista.
+        if (dx > 0 && nb.prev == nil) || (dx < 0 && nb.next == nil) { dx *= 0.3 }
+        switch g.state {
+        case .began:
+            if flipped { flip(animated: false) }
+            loadNeighbors()
+        case .changed:
+            setSlide(dx)
+        default:
+            let v = g.velocity(in: artHost).x
+            let goNext = nb.next != nil && (dx < -w * 0.28 || (v < -600 && dx < 0))
+            let goPrev = nb.prev != nil && (dx > w * 0.28 || (v > 600 && dx > 0))
+            guard goNext || goPrev, let target = goNext ? nb.next : nb.prev else {
+                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.allowUserInteraction], animations: {
+                    self.setSlide(0)
+                }) { _ in self.prevArt.alpha = 0; self.nextArt.alpha = 0 }
+                return
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+            let incoming = goNext ? nextArt : prevArt
+            UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut], animations: {
+                self.setSlide(goNext ? -(w + 24) : (w + 24))
+            }) { _ in
+                // La portada que entró toma el lugar de la del centro sin parpadeo.
+                self.art.image = incoming.image
+                self.setSlide(0)
+                self.prevArt.alpha = 0; self.nextArt.alpha = 0
+                PlayerEngine.shared.jump(to: target)
+            }
+        }
+    }
+
+    @objc private func artTapped() { flip(animated: true) }
+
+    private func flip(animated: Bool) {
+        flipped.toggle()
+        if flipped, let t = PlayerEngine.shared.current { fillBack(t) }
+        let from: UIView = flipped ? art : back
+        let to: UIView = flipped ? back : art
+        if animated {
+            UIView.transition(from: from, to: to, duration: 0.5,
+                              options: [flipped ? .transitionFlipFromRight : .transitionFlipFromLeft, .showHideTransitionViews], completion: nil)
+        } else {
+            from.isHidden = true; to.isHidden = false
+        }
+    }
+
+    private func fillBack(_ t: Track) {
+        let theme = Theme.current
+        backStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func add(_ text: String, _ font: UIFont, _ color: UIColor, lines: Int = 1) {
+            let l = UILabel(); l.text = text; l.font = font; l.textColor = color; l.numberOfLines = lines
+            l.adjustsFontSizeToFitWidth = true; l.minimumScaleFactor = 0.7
+            backStack.addArrangedSubview(l)
+        }
+        func row(_ k: String, _ v: String) {
+            let a = UILabel(); a.text = k; a.font = Fonts.body(13); a.textColor = theme.fg3
+            let b = UILabel(); b.text = v; b.font = Fonts.body(13, .semibold); b.textColor = theme.fg; b.textAlignment = .right
+            b.adjustsFontSizeToFitWidth = true; b.minimumScaleFactor = 0.7
+            a.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let r = UIStackView(arrangedSubviews: [a, b]); r.spacing = 12
+            backStack.addArrangedSubview(r)
+        }
+        add("CANCIÓN", Fonts.body(11, .bold), theme.accentText)
+        add(t.title, Fonts.body(20, .bold), theme.fg, lines: 2)
+        add(t.artist, Fonts.body(15), theme.fg2)
+        let sep = UIView(); sep.backgroundColor = theme.fg3.withAlphaComponent(0.3)
+        sep.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        backStack.addArrangedSubview(sep)
+        backStack.setCustomSpacing(10, after: sep)
+        if let last = backStack.arrangedSubviews.dropLast().last { backStack.setCustomSpacing(10, after: last) }
+        row("Álbum", t.album)
+        if !t.albumArtist.isEmpty && t.albumArtist != t.artist { row("Artista del álbum", t.albumArtist) }
+        if t.year > 0 { row("Año", "\(t.year)") }
+        if !t.genre.isEmpty { row("Género", t.genre) }
+        if t.trackNumber > 0 { row("Pista", t.discNumber > 1 ? "\(t.trackNumber) · disco \(t.discNumber)" : "\(t.trackNumber)") }
+        row("Duración", formatTime(t.duration))
+        let ext = t.cloudFile.map { ($0.name as NSString).pathExtension } ?? t.playableURL?.pathExtension ?? ""
+        let origin = t.isCloud ? "Nube" : t.isSynced ? "iTunes" : "Archivo"
+        row("Formato", ext.isEmpty ? origin : "\(ext.uppercased()) · \(origin)")
+        let plays = PlayStats.shared.plays(t.id)
+        row("Reproducciones", plays == 0 ? "Primera vez" : "\(plays)")
+        if let d = PlayStats.shared.lastPlayed(t.id) {
+            let f = DateFormatter(); f.locale = Locale(identifier: "es_MX"); f.dateStyle = .medium
+            row("Última vez", f.string(from: d))
+        }
+        let hint = UILabel(); hint.text = "Toca para voltear"; hint.font = Fonts.body(11); hint.textColor = theme.fg3; hint.textAlignment = .center
+        backStack.addArrangedSubview(hint)
+        backStack.setCustomSpacing(14, after: backStack.arrangedSubviews[backStack.arrangedSubviews.count - 2])
+    }
+
     private func toggleLyrics() {
         showingLyrics.toggle()
         if showingLyrics { lyricsView.show(PlayerEngine.shared.current) }
         lyricsView.isHidden = false
         UIView.animate(withDuration: 0.25, animations: {
             self.lyricsView.alpha = self.showingLyrics ? 1 : 0
-            self.art.alpha = self.showingLyrics ? 0 : 1
-            self.titleLabel.alpha = self.art.alpha; self.artistLabel.alpha = self.art.alpha; self.sourceLabel.alpha = self.art.alpha
+            self.artHost.alpha = self.showingLyrics ? 0 : 1
+            self.titleLabel.alpha = self.artHost.alpha; self.artistLabel.alpha = self.artHost.alpha; self.sourceLabel.alpha = self.artHost.alpha
         }) { _ in self.lyricsView.isHidden = !self.showingLyrics }
         refresh()
     }
@@ -368,6 +544,9 @@ final class NowPlayingViewController: UIViewController {
         artistLabel.text = "\(t.artist) — \(t.album)"
         sourceLabel.text = t.isCloud ? (t.cloudFile.flatMap { CloudStore.shared.account($0.account)?.kind.title.uppercased() } ?? "NUBE") + (t.isRemote ? " · EN LA NUBE" : "") : t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
         art.load(t, size: 600, fallback: t.album)
+        if shownTrackId != t.id { shownTrackId = t.id; loadNeighbors() }
+        fillBack(t)
+        back.backgroundColor = theme.dark ? UIColor(hex: 0x17171B) : UIColor(hex: 0xF2F2F4)
         titleLabel.textColor = theme.fg
         artistLabel.textColor = theme.fg2
         sourceLabel.textColor = theme.accentText
@@ -413,6 +592,15 @@ final class NowPlayingViewController: UIViewController {
 
 
 /// La cola: lo que está sonando y lo que sigue. Tocar salta; deslizar quita; «Ordenar» permite mover.
+extension NowPlayingViewController: UIGestureRecognizerDelegate {
+    /// El arrastre de la portada solo arranca si es más horizontal que vertical (deslizar abajo sigue cerrando).
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer, pan.view === artHostView else { return true }
+        let v = pan.velocity(in: pan.view)
+        return abs(v.x) > abs(v.y)
+    }
+}
+
 final class QueueViewController: ListScreen, UITableViewDataSource, UITableViewDelegate {
     private lazy var table = styledTable()
 

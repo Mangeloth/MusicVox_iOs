@@ -11,6 +11,11 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.5 — Siguiente canción automática y portada interactiva
+- **Arreglado:** al terminar una canción ya entra sola la siguiente. Si la siguiente no alcanza a prepararse a tiempo, se arranca al terminar la actual; las canciones protegidas de iTunes también avanzan.
+- Reproductor vertical: **desliza la portada** a la izquierda o derecha para cambiar de canción, con las portadas vecinas entrando como carrusel.
+- **Toca la portada** y se voltea para mostrar la información: álbum, año, género, pista, duración, formato, cuántas veces la has escuchado y la última vez. Otro toque la regresa.
+
 ### 1.4.4 — Aleatorio de toda la biblioteca
 - Biblioteca › Canciones: botones «Reproducir todo» y «Aleatorio» arriba de la lista. Si estás buscando, tocan solo los resultados.
 
