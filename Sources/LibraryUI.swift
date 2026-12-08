@@ -178,6 +178,9 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
     private var folderTracks: [Track] = []
     private let flowButton = UIButton(type: .system)
     private let importButton = UIButton(type: .system)
+    private let playAllButton = PillButton(title: "Reproducir todo", height: 36)
+    private let shuffleAllButton = PillButton(title: " Aleatorio", height: 36)
+    private lazy var songActions = UIStackView(arrangedSubviews: [playAllButton, shuffleAllButton])
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -200,6 +203,20 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
             self.mode = Mode(rawValue: self.segments.selectedSegmentIndex) ?? .songs
             self.reloadData()
         }
+        shuffleAllButton.isOn = true
+        shuffleAllButton.setImage(Icons.shuffle.withRenderingMode(.alwaysTemplate), for: .normal)
+        shuffleAllButton.tintColor = UIColor(hex: 0x0B0B0D)
+        playAllButton.addAction { [weak self] in
+            guard let self = self, !self.songs.isEmpty else { return }
+            PlayerEngine.shared.play(self.songs, startAt: 0, shuffled: false)
+        }
+        shuffleAllButton.addAction { [weak self] in
+            guard let self = self, !self.songs.isEmpty else { return }
+            PlayerEngine.shared.play(self.songs, startAt: Int.random(in: 0..<self.songs.count), shuffled: true)
+        }
+        songActions.axis = .horizontal
+        songActions.distribution = .fillEqually
+        songActions.spacing = 10
         search.searchBarStyle = .minimal
         search.placeholder = "Buscar canción, artista o álbum"
         search.delegate = self
@@ -232,7 +249,7 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         titleRow.alignment = .lastBaseline
         titleRow.spacing = 14
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let header = UIStackView(arrangedSubviews: [titleRow, countLabel, segments, search])
+        let header = UIStackView(arrangedSubviews: [titleRow, countLabel, segments, search, songActions])
         header.axis = .vertical; header.spacing = 8
         header.setCustomSpacing(12, after: countLabel)
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -363,6 +380,8 @@ final class LibraryViewController: ListScreen, UITableViewDataSource, UITableVie
         }
         if lib.isLoading && lib.tracks.isEmpty { spinner.startAnimating() } else { spinner.stopAnimating() }
         table.isHidden = empty || mode == .albums
+        songActions.isHidden = empty || mode != .songs || songs.isEmpty
+        playAllButton.setTitle(q.isEmpty ? "Reproducir todo" : "Reproducir \(songs.count)", for: .normal)
         grid.isHidden = empty || mode != .albums
         table.reloadData()
         grid.reloadData()

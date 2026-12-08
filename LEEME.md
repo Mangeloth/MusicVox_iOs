@@ -11,6 +11,9 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.4 — Aleatorio de toda la biblioteca
+- Biblioteca › Canciones: botones «Reproducir todo» y «Aleatorio» arriba de la lista. Si estás buscando, tocan solo los resultados.
+
 ### 1.4.3 — Botones encimados (causa real)
 - Los botones acomodados a mano traían una regla de tamaño automático que los mandaba a la esquina superior izquierda. Corregido en: panel del álbum del carrusel (Reproducir, Aleatorio, voltear), pestañas y ⋯ de Reproduciendo en iPad, botón cerrar y «‹ Panel».
 
