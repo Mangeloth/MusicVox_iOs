@@ -4,7 +4,7 @@ import AVFoundation
 
 /// Una canción de la biblioteca unificada: sincronizada desde iTunes/Finder o archivo propio de la app.
 final class Track {
-    enum Source { case synced(MPMediaItem), file(URL) }
+    enum Source { case synced(MPMediaItem), file(URL), cloud(CloudFile) }
 
     let id: String
     let source: Source
@@ -38,6 +38,21 @@ final class Track {
         if let n = item.value(forProperty: "year") as? NSNumber, n.intValue > 0 { year = n.intValue }
         else if let d = item.releaseDate { year = Calendar.current.component(.year, from: d) }
         else { year = 0 }
+    }
+
+    init(cloud f: CloudFile) {
+        id = f.trackId
+        source = .cloud(f)
+        title = f.title?.nonEmpty ?? (f.name as NSString).deletingPathExtension
+        artist = f.artist?.nonEmpty ?? "Artista desconocido"
+        album = f.album?.nonEmpty ?? "Álbum desconocido"
+        albumArtist = f.albumArtist?.nonEmpty ?? artist
+        genre = f.genre ?? ""
+        year = f.year ?? 0
+        duration = f.duration ?? 0
+        trackNumber = f.track ?? 0
+        discNumber = 1
+        dateAdded = f.modified ?? Date.distantPast
     }
 
     init(url: URL, root: URL) {
@@ -88,6 +103,7 @@ final class Track {
         switch source {
         case .file(let url): return url
         case .synced(let item): return item.hasProtectedAsset ? nil : item.assetURL
+        case .cloud(let f): return CloudStore.shared.localURL(f)
         }
     }
 
@@ -109,6 +125,12 @@ final class Track {
         switch source {
         case .synced(let item):
             return item.artwork?.image(at: CGSize(width: size, height: size))
+        case .cloud(let f):
+            if !fileArtworkLoaded {
+                fileArtwork = CloudStore.shared.artwork(f)
+                fileArtworkLoaded = fileArtwork != nil
+            }
+            return fileArtwork
         case .file(let url):
             if !fileArtworkLoaded {
                 fileArtworkLoaded = true
@@ -207,6 +229,7 @@ final class LibraryStore {
                 }
             }
             list.append(contentsOf: self.scanFiles(root: root))
+            list.append(contentsOf: CloudStore.shared.allFiles().map { Track(cloud: $0) })
             for t in list { MetadataStore.shared.apply(to: t) }
             let (albums, artists) = LibraryStore.group(list)
             DispatchQueue.main.async {

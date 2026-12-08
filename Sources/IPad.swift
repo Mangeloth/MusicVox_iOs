@@ -684,7 +684,7 @@ final class IPadNowPlayingViewController: UIViewController {
         guard let t = p.current else { titleLabel.text = "Nada en reproducción"; artistLabel.text = nil; source.text = nil; return }
         titleLabel.text = t.title
         artistLabel.text = "\(t.artist) — \(t.album)"
-        let origin = t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
+        let origin = t.isCloud ? (t.cloudFile.flatMap { CloudStore.shared.account($0.account)?.kind.title.uppercased() } ?? "NUBE") + (t.isRemote ? " · EN LA NUBE" : "") : t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
         source.text = "\(p.index + 1) DE \(p.queue.count) · \(origin)"
         art.load(t, size: 840, fallback: t.album)
         if currentTab == .lyrics { lyrics.show(t) }

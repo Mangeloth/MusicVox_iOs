@@ -47,7 +47,8 @@ final class TrackCell: UITableViewCell {
         let theme = Theme.current
         title.text = t.title
         subtitle.text = showNumber ? t.artist : "\(t.artist) · \(t.album)"
-        time.text = formatTime(t.duration)
+        let dur = t.duration > 0 ? formatTime(t.duration) : "–"
+        time.text = t.isCloud ? (t.isRemote ? "☁\u{FE0E} " : (CloudStore.shared.isPinned(t.id) ? "⬇\u{FE0E} " : "")) + dur : dur
         number.isHidden = !showNumber
         art.isHidden = showNumber
         number.text = t.trackNumber > 0 ? "\(t.trackNumber)" : "–"
@@ -498,7 +499,8 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         subtitleLabel.text = subheading; subtitleLabel.font = Fonts.body(16, .medium); subtitleLabel.textAlignment = .center
         let total = tracks.reduce(0) { $0 + $1.duration }
         let synced = tracks.filter { $0.isSynced }.count
-        let origin = synced == tracks.count ? "iTunes" : (synced == 0 ? "Archivos" : "iTunes y archivos")
+        let cloud = tracks.filter { $0.isCloud }.count
+        let origin = cloud == tracks.count ? "Nube" : cloud > 0 ? "Con canciones en la nube" : synced == tracks.count ? "iTunes" : (synced == 0 ? "Archivos" : "iTunes y archivos")
         infoLabel.text = "\(tracks.count) canciones · \(Int(total / 60)) min · \(origin)"
         infoLabel.font = Fonts.body(12); infoLabel.textAlignment = .center
         art.load(tracks.first, size: 220, fallback: heading)
@@ -519,10 +521,20 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
             header.setCustomSpacing(10, after: buttons)
             edit.widthAnchor.constraint(equalToConstant: 280).isActive = true
         }
+        if cloud > 0 {
+            let off = PillButton(title: "", height: 36)
+            off.addAction { [weak self] in self?.toggleOffline() }
+            header.addArrangedSubview(off)
+            header.setCustomSpacing(10, after: header.arrangedSubviews[header.arrangedSubviews.count - 2])
+            off.widthAnchor.constraint(equalToConstant: 280).isActive = true
+            offlineButton = off
+            updateOfflineButton()
+            NotificationCenter.default.addObserver(self, selector: #selector(cloudChanged), name: CloudStore.changed, object: nil)
+        }
         header.setCustomSpacing(16, after: art)
         header.setCustomSpacing(14, after: infoLabel)
         header.translatesAutoresizingMaskIntoConstraints = false
-        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: headerEdit == nil ? 400 : 446))
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: headerHeight))
         container.addSubview(header)
         headerContainer = container
         headerStack = header
@@ -550,6 +562,31 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         navigationController?.setNavigationBarHidden(false, animated: animated)
     }
 
+    private var offlineButton: PillButton?
+    private var headerHeight: CGFloat { 400 + (headerEdit == nil ? 0 : 46) + (offlineButton == nil ? 0 : 46) }
+
+    private var cloudTracks: [Track] { tracks.filter { $0.isCloud } }
+    private var allPinned: Bool { let c = cloudTracks; return !c.isEmpty && c.allSatisfy { CloudStore.shared.isPinned($0.id) } }
+
+    private func updateOfflineButton() {
+        guard let b = offlineButton else { return }
+        let c = cloudTracks
+        let ready = c.filter { CloudStore.shared.isPinned($0.id) && !$0.isRemote }.count
+        let title: String
+        if allPinned { title = ready < c.count ? "Bajando sin conexión… \(ready) de \(c.count)" : "✓ Sin conexión · quitar" }
+        else { title = "Dejar sin conexión (\(c.count))" }
+        b.setTitle(title, for: .normal)
+        b.isOn = allPinned
+    }
+
+    private func toggleOffline() {
+        if allPinned { CloudStore.shared.unpin(cloudTracks) } else { CloudStore.shared.pin(cloudTracks) }
+        updateOfflineButton()
+        table.reloadData()
+    }
+
+    @objc private func cloudChanged() { updateOfflineButton(); table.reloadData() }
+
     private var tableLeading: NSLayoutConstraint?
     private var headerContainer: UIView?
     private var headerStack: UIStackView?
@@ -574,7 +611,7 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
             if tableLeading?.constant != 0 { tableLeading?.constant = 0 }
             if table.tableHeaderView !== container {
                 container.removeFromSuperview()
-                container.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: headerEdit == nil ? 400 : 446)
+                container.frame = CGRect(x: 0, y: 0, width: table.bounds.width, height: headerHeight)
                 table.tableHeaderView = container
             } else if container.frame.width != table.bounds.width {
                 container.frame.size.width = table.bounds.width

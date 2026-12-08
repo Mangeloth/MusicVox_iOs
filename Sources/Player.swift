@@ -556,6 +556,11 @@ final class AudioFileResolver {
                 if AudioSettings.shared.normalize { Loudness.analyzeIfNeeded(t.id, url: url) }
                 DispatchQueue.main.async { completion(url) }
             }
+        case .cloud(let f):
+            CloudStore.shared.fetch(f) { url in
+                if let url = url, AudioSettings.shared.normalize { Loudness.analyzeIfNeeded(t.id, url: url) }
+                DispatchQueue.main.async { completion(url) }
+            }
         case .synced(let item):
             guard !item.hasProtectedAsset, let asset = item.assetURL else { completion(nil); return }
             let key = "\(item.persistentID)"

@@ -16,7 +16,7 @@ struct SmartRule: Codable {
             case .plays: return "Reproducciones"
             case .addedDays: return "Días desde que se agregó"
             case .playedDays: return "Días sin escucharse"
-            case .source: return "Origen (itunes / archivo)"
+            case .source: return "Origen (itunes / archivo / nube)"
             case .duration: return "Duración (minutos)"
             }
         }
@@ -63,7 +63,7 @@ struct SmartRule: Codable {
         case .artist: text = t.artist + " " + t.albumArtist
         case .album: text = t.album
         case .genre: text = t.genre
-        default: text = t.isSynced ? "itunes" : "archivo"
+        default: text = t.isCloud ? "nube" : t.isSynced ? "itunes" : "archivo"
         }
         let a = Similarity.normalize(text), b = Similarity.normalize(value)
         switch op {

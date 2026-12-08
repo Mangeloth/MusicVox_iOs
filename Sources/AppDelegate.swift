@@ -10,6 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = UIDevice.current.userInterfaceIdiom == .pad ? IPadRootViewController() : MainTabBarController()
         w.makeKeyAndVisible()
         window = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { CloudStore.shared.autoSync() }
         return true
     }
 

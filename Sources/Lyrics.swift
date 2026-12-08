@@ -102,6 +102,8 @@ final class LyricsStore {
         switch t.source {
         case .synced(let item):
             if let text = item.lyrics { return Lyrics.parseLRC(text, source: "iTunes") ?? Lyrics.plain(text, source: "iTunes") }
+        case .cloud:
+            if let url = t.playableURL, let text = AVURLAsset(url: url).lyrics { return Lyrics.parseLRC(text, source: "Archivo") ?? Lyrics.plain(text, source: "Archivo") }
         case .file(let url):
             if let text = AVURLAsset(url: url).lyrics { return Lyrics.parseLRC(text, source: "Archivo") ?? Lyrics.plain(text, source: "Archivo") }
         }

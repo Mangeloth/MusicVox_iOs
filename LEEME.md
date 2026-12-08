@@ -10,6 +10,14 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 3. Si falla el compilado, el mismo artefacto trae `build.log`.
 
 ## Versiones
+
+### 1.4.0 — Música en la nube
+- Ajustes › «Música en la nube»: conecta Dropbox, Google Drive, OneDrive o WebDAV (Nextcloud, ownCloud, discos en red).
+- Eliges una carpeta; sus canciones (y subcarpetas) aparecen en la biblioteca con una nube ☁. Los datos se leen bajando solo el inicio de cada archivo; si no traen etiquetas se sacan de las carpetas (Artista/Álbum/01 - Canción).
+- Al tocar una canción se descarga y suena con todo el motor (ecualizador, fundido, volumen parejo).
+- Caché con límite (500 MB a 20 GB); lo escuchado hace más tiempo se borra primero.
+- Botón «Dejar sin conexión» en álbumes y listas con canciones de la nube.
+- Las cuentas se guardan en el llavero del equipo. Cada servicio pide registrar una clave gratis; los pasos vienen en la app. Google: publica la app en su consola o pedirá entrar cada 7 días.
 ### 1.3.0 · Versión pro para iPad
 - iPad en horizontal: barra lateral (biblioteca, listas, carrusel, estadísticas, ajustes), contenido al centro y panel de reproducción con «A continuación». El panel se oculta y queda una barra abajo. En vertical la barra lateral sale con «☰».
 - Álbum a dos columnas: portada grande y datos a la izquierda, canciones a la derecha.

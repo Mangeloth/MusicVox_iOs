@@ -366,7 +366,7 @@ final class NowPlayingViewController: UIViewController {
         guard let t = p.current else { titleLabel.text = "Nada en reproducción"; artistLabel.text = nil; return }
         titleLabel.text = t.title
         artistLabel.text = "\(t.artist) — \(t.album)"
-        sourceLabel.text = t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
+        sourceLabel.text = t.isCloud ? (t.cloudFile.flatMap { CloudStore.shared.account($0.account)?.kind.title.uppercased() } ?? "NUBE") + (t.isRemote ? " · EN LA NUBE" : "") : t.isSynced ? (t.playableURL == nil ? "ITUNES · PROTEGIDA" : "ITUNES") : "ARCHIVO"
         art.load(t, size: 600, fallback: t.album)
         titleLabel.textColor = theme.fg
         artistLabel.textColor = theme.fg2
