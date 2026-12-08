@@ -993,7 +993,7 @@ final class AlbumBookPanel: GlassView, UITableViewDataSource, UITableViewDelegat
         table.dataSource = self; table.delegate = self
         table.register(FlipTrackCell.self, forCellReuseIdentifier: "f")
         table.contentInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
-        for v in [art, title, artist, info, play, shuffle, edit, flip, divider, table] as [UIView] { contentView.addSubview(v) }
+        for v in [art, title, artist, info, play, shuffle, edit, flip, divider, table] as [UIView] { contentView.addSubview(v); v.useFrames() }
         NotificationCenter.default.addObserver(self, selector: #selector(reload), name: PlayerEngine.changed, object: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) no se usa") }

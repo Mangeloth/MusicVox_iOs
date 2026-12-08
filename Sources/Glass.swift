@@ -93,6 +93,15 @@ enum UIContext {
 }
 
 /// Botón tipo píldora usado para opciones (paleta, animación, intensidad).
+extension UIView {
+    /// Para vistas acomodadas con `frame`: quita el modo de reglas automáticas y sus medidas fijas,
+    /// que si no, mandan la vista a la esquina superior izquierda.
+    func useFrames() {
+        translatesAutoresizingMaskIntoConstraints = true
+        NSLayoutConstraint.deactivate(constraints.filter { $0.firstItem === self && $0.secondItem == nil })
+    }
+}
+
 final class PillButton: UIButton {
     var isOn = false { didSet { refresh() } }
 

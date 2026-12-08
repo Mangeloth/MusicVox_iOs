@@ -370,6 +370,7 @@ final class IPadRootViewController: UIViewController {
         nav.didMove(toParent: self)
         view.addSubview(mini)
         view.addSubview(panelButton)
+        panelButton.useFrames()
         view.addSubview(panel)
         dim.backgroundColor = UIColor(white: 0, alpha: 0.55)
         dim.alpha = 0
@@ -589,6 +590,7 @@ final class IPadNowPlayingViewController: UIViewController {
             b.addAction { [weak self] in self?.select(Tab(rawValue: i)!) }
             tabs.append(b)
             view.addSubview(b)
+            b.useFrames()
         }
         routeHolder.layer.cornerRadius = 17
         routePicker.frame = CGRect(x: 8, y: 0, width: 34, height: 34)
@@ -596,6 +598,7 @@ final class IPadNowPlayingViewController: UIViewController {
         view.addSubview(routeHolder)
         moreButton.addAction { [weak self] in self?.showMore() }
         view.addSubview(moreButton)
+        moreButton.useFrames()
         view.addSubview(card)
         cardContent.clipsToBounds = true
         card.contentView.addSubview(cardContent)
@@ -615,6 +618,7 @@ final class IPadNowPlayingViewController: UIViewController {
         eqCard.contentView.addSubview(eqGraph)
         view.addSubview(eqCard)
         view.addSubview(closeButton)
+        closeButton.useFrames()
 
         closeButton.addAction { [weak self] in self?.dismiss(animated: true) }
         playButton.addAction { PlayerEngine.shared.togglePlay() }

@@ -11,6 +11,9 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.3 — Botones encimados (causa real)
+- Los botones acomodados a mano traían una regla de tamaño automático que los mandaba a la esquina superior izquierda. Corregido en: panel del álbum del carrusel (Reproducir, Aleatorio, voltear), pestañas y ⋯ de Reproduciendo en iPad, botón cerrar y «‹ Panel».
+
 ### 1.4.2 — iPad: más arreglos de botones
 - Álbum abierto en el carrusel: «Reproducir», «Aleatorio» y el botón de voltear ya no se enciman sobre la portada (el panel se acomodaba con un tamaño viejo).
 - Barra lateral con íconos reales (inicio, canciones, disco, artista, carpeta, carrusel, listas, estadísticas, ajustes).
