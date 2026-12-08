@@ -603,7 +603,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     }
 
     private func coverFrame(_ i: Int) -> CGRect? {
-        guard let cell = collection.cellForItem(at: IndexPath(item: i, section: 0)) else { return nil }
+        guard let cell = collection.cellForItem(at: IndexPath(item: i, section: 0)) as? CoverCell else { return nil }
         return cell.convert(cell.art.frame, to: view)
     }
 
