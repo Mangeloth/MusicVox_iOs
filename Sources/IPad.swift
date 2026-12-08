@@ -4,15 +4,54 @@ import AVKit
 // MARK: - Versión «pro» para iPad: barra lateral + contenido + panel de reproducción
 
 /// Renglón de la barra lateral.
+/// Íconos de la barra lateral del iPad (dibujados, sin SF Symbols para iOS 12).
+enum SidebarIcons {
+    static func icon(_ item: SidebarView.Item) -> UIImage? {
+        switch item {
+        case .home: return Icons.home
+        case .songs: return Icons.image { p in
+            p.append(UIBezierPath(ovalIn: CGRect(x: 4, y: 14, width: 7, height: 6)))
+            p.move(to: CGPoint(x: 11, y: 17)); p.addLine(to: CGPoint(x: 11, y: 4)); p.addLine(to: CGPoint(x: 19, y: 6.5)) }
+        case .albums: return Icons.image { p in
+            p.append(UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 18, height: 18)))
+            p.append(UIBezierPath(ovalIn: CGRect(x: 10, y: 10, width: 4, height: 4))) }
+        case .artists: return Icons.image { p in
+            p.append(UIBezierPath(ovalIn: CGRect(x: 8, y: 3.5, width: 8, height: 8)))
+            p.move(to: CGPoint(x: 4, y: 20.5)); p.addCurve(to: CGPoint(x: 20, y: 20.5), controlPoint1: CGPoint(x: 5, y: 13), controlPoint2: CGPoint(x: 19, y: 13)) }
+        case .folders: return Icons.image { p in
+            p.move(to: CGPoint(x: 3, y: 6)); p.addLine(to: CGPoint(x: 9.5, y: 6)); p.addLine(to: CGPoint(x: 11.5, y: 8.5)); p.addLine(to: CGPoint(x: 21, y: 8.5))
+            p.addLine(to: CGPoint(x: 21, y: 19)); p.addLine(to: CGPoint(x: 3, y: 19)); p.close() }
+        case .carousel: return Icons.image { p in
+            p.append(UIBezierPath(roundedRect: CGRect(x: 8, y: 5, width: 8, height: 14), cornerRadius: 1))
+            p.move(to: CGPoint(x: 5.5, y: 7)); p.addLine(to: CGPoint(x: 2.5, y: 8.5)); p.addLine(to: CGPoint(x: 2.5, y: 15.5)); p.addLine(to: CGPoint(x: 5.5, y: 17))
+            p.move(to: CGPoint(x: 18.5, y: 7)); p.addLine(to: CGPoint(x: 21.5, y: 8.5)); p.addLine(to: CGPoint(x: 21.5, y: 15.5)); p.addLine(to: CGPoint(x: 18.5, y: 17)) }
+        case .allLists: return Icons.image { p in
+            for y in [6.0, 12.0, 18.0] as [CGFloat] {
+                p.move(to: CGPoint(x: 4, y: y)); p.addLine(to: CGPoint(x: 4.5, y: y))
+                p.move(to: CGPoint(x: 9, y: y)); p.addLine(to: CGPoint(x: 20, y: y))
+            } }
+        case .stats: return Icons.image { p in
+            p.move(to: CGPoint(x: 5, y: 20)); p.addLine(to: CGPoint(x: 5, y: 13))
+            p.move(to: CGPoint(x: 10, y: 20)); p.addLine(to: CGPoint(x: 10, y: 5))
+            p.move(to: CGPoint(x: 15, y: 20)); p.addLine(to: CGPoint(x: 15, y: 10))
+            p.move(to: CGPoint(x: 20, y: 20)); p.addLine(to: CGPoint(x: 20, y: 15)) }
+        case .settings: return Icons.settings
+        case .list: return nil
+        }
+    }
+}
+
 final class SidebarButton: UIControl {
-    let mark = UIView()
+    let mark = UIImageView()
     let label = UILabel()
     var selectedItem = false { didSet { refresh() } }
     private let color: UIColor?
 
-    init(_ title: String, color: UIColor? = nil, small: Bool = false) {
+    init(_ title: String, color: UIColor? = nil, small: Bool = false, icon: UIImage? = nil) {
         self.color = color
         super.init(frame: .zero)
+        mark.image = icon
+        mark.contentMode = .scaleAspectFit
         layer.cornerRadius = 9
         mark.layer.cornerRadius = 5
         mark.isUserInteractionEnabled = false
@@ -45,9 +84,9 @@ final class SidebarButton: UIControl {
         if let c = color {
             mark.backgroundColor = c; mark.layer.borderWidth = 0
         } else {
-            mark.backgroundColor = selectedItem ? Theme.accent : theme.glass2
-            mark.layer.borderWidth = selectedItem ? 0 : 1 / UIScreen.main.scale
-            mark.layer.borderColor = theme.line.cgColor
+            mark.backgroundColor = .clear
+            mark.layer.borderWidth = 0
+            mark.tintColor = selectedItem ? theme.accentText : theme.fg2
         }
     }
 
@@ -128,7 +167,7 @@ final class SidebarView: GlassView {
     }
 
     private func button(_ t: String, _ item: Item, color: UIColor? = nil, small: Bool = false) -> SidebarButton {
-        let b = SidebarButton(t, color: color, small: small)
+        let b = SidebarButton(t, color: color, small: small, icon: color == nil ? SidebarIcons.icon(item) : nil)
         b.addAction { [weak self] in self?.select(item) }
         buttons.append((b, item))
         return b
@@ -332,7 +371,7 @@ final class IPadRootViewController: UIViewController {
         view.addSubview(mini)
         view.addSubview(panelButton)
         view.addSubview(panel)
-        dim.backgroundColor = UIColor(white: 0, alpha: 0.3)
+        dim.backgroundColor = UIColor(white: 0, alpha: 0.55)
         dim.alpha = 0
         dim.addAction { [weak self] in self?.setSidebar(open: false) }
         view.addSubview(dim)
@@ -401,10 +440,12 @@ final class IPadRootViewController: UIViewController {
             mini.frame = CGRect(x: left + 10, y: bottom - 64, width: right - left - 20 - (pbW > 0 ? pbW + 10 : 0), height: 64)
             panelButton.frame = CGRect(x: mini.frame.maxX + 10, y: mini.frame.midY - 16, width: pbW, height: 32)
         }
-        content.frame = CGRect(x: left, y: 0, width: right - left, height: b.height)
+        // Vertical: el contenido empieza debajo de «☰ MusicVox» para que «Atrás» no quede encima.
+        let contentY: CGFloat = wide ? 0 : menuButton.frame.maxY + 2
+        content.frame = CGRect(x: left, y: contentY, width: right - left, height: b.height - contentY)
         nav.view.frame = content.bounds
+        menuButton.alpha = sidebarOpen ? 0 : 1
         var extra = UIEdgeInsets.zero
-        if !wide { extra.top = 44 }
         if showMini { extra.bottom = 76 }
         if nav.additionalSafeAreaInsets != extra { nav.additionalSafeAreaInsets = extra }
     }

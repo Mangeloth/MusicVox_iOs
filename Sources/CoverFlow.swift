@@ -784,6 +784,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         front.frame = flipContainer.bounds
         back.frame = flipContainer.bounds
         book.frame = flipContainer.bounds
+        book.setNeedsLayout(); book.layoutIfNeeded()
     }
 
     private func coverFrame(_ i: Int) -> CGRect? {
@@ -999,7 +1000,9 @@ final class AlbumBookPanel: GlassView, UITableViewDataSource, UITableViewDelegat
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let b = contentView.bounds
+        // Se usa el tamaño del panel (el contenedor interno a veces aún no se ha acomodado tras el volteo).
+        let b = bounds
+        contentView.frame = b
         let lw: CGFloat = min(240, b.width * 0.4)
         // Botones abajo; la portada usa lo que sobre (y deja la esquina libre para el botón de voltear).
         edit.frame = CGRect(x: 20, y: b.height - 40, width: lw - 40, height: 28)

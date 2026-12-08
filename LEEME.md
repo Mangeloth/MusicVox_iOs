@@ -11,6 +11,11 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.2 — iPad: más arreglos de botones
+- Álbum abierto en el carrusel: «Reproducir», «Aleatorio» y el botón de voltear ya no se enciman sobre la portada (el panel se acomodaba con un tamaño viejo).
+- Barra lateral con íconos reales (inicio, canciones, disco, artista, carpeta, carrusel, listas, estadísticas, ajustes).
+- Vertical: «☰ MusicVox» ya no se repite con el logo al abrir la barra, ni tapa el botón «Atrás»; el fondo detrás de la barra se oscurece más.
+
 ### 1.4.1 — iPad más prolijo
 - Carrusel en vertical: ya no aparecen dos filas; siempre una sola, centrada, con el nombre correcto debajo. Portadas más grandes en vertical.
 - Carrusel: si los filtros y el mini reproductor no caben en la misma línea, el mini baja a una segunda línea en lugar de taparlos.
