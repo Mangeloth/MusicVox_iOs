@@ -15,10 +15,22 @@ final class CoverFlowLayout: UICollectionViewFlowLayout {
     override func prepare() {
         super.prepare()
         guard let cv = collectionView, cv.bounds.width > 0, cv.bounds.height > 0 else { return }
-        let side = pro ? min(cv.bounds.height * 0.66, cv.bounds.width * 0.34) : min(cv.bounds.height * 0.62, cv.bounds.width * 0.42)
+        let w = cv.bounds.width, h = cv.bounds.height
+        let portrait = h > w
+        let side: CGFloat
+        if pro { side = portrait ? min(h * 0.5, w * 0.46) : min(h * 0.66, w * 0.34) }
+        else { side = min(h * 0.62, w * 0.42) }
         itemSize = CGSize(width: side * (pro ? 0.36 : 0.55), height: side)
-        let inset = (cv.bounds.width - itemSize.width) / 2
-        sectionInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+        let inset = (w - itemSize.width) / 2
+        // Una sola fila siempre: el espacio sobrante va arriba y abajo (con lugar para el reflejo).
+        minimumInteritemSpacing = h
+        if pro {
+            let top = max(floor((h - side * 1.3) / 2), 0)
+            let bottom = max(h - side - top - 1, 0)
+            sectionInset = UIEdgeInsets(top: top, left: inset, bottom: bottom, right: inset)
+        } else {
+            sectionInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+        }
     }
 
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool { true }
@@ -458,6 +470,9 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private let scrubber = AZScrubber()
     private let mini = MiniPlayerView()
     private var animating = false
+    private var collectionTop: NSLayoutConstraint?
+    private var miniTopRow: NSLayoutConstraint?
+    private var miniSecondRow: NSLayoutConstraint?
 
     // Reproductor horizontal
     private let player = LandscapePlayerView()
@@ -541,15 +556,16 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         view.addSubview(closeButton)
         nowPill.addAction { [weak self] in self?.showPlayer() }
         view.addSubview(nowPill)
-        if pro { setupPro() }
         let g = view.safeAreaLayoutGuide
+        collectionTop = collection.topAnchor.constraint(equalTo: g.topAnchor, constant: pro ? 80 : 8)
+        collectionTop?.isActive = true
+        if pro { setupPro() }
         NSLayoutConstraint.activate([
             background.leadingAnchor.constraint(equalTo: view.leadingAnchor), background.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             background.topAnchor.constraint(equalTo: view.topAnchor), background.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             player.leadingAnchor.constraint(equalTo: view.leadingAnchor), player.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             player.topAnchor.constraint(equalTo: view.topAnchor), player.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor), collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            collection.topAnchor.constraint(equalTo: g.topAnchor, constant: pro ? 80 : 8),
             collection.bottomAnchor.constraint(equalTo: info.topAnchor, constant: -4),
             info.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 20),
             info.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -20),
@@ -569,6 +585,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         dim.frame = view.bounds
+        if pro { placeMini() }
         if flippedIndex != nil, !animating { flipContainer.frame = panelFrame(); layoutFlip() }
     }
 
@@ -592,6 +609,7 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
         if pro {
             mini.isHidden = PlayerEngine.shared.current == nil
             titleLabel.font = Fonts.title(26)
+            view.setNeedsLayout()
         }
     }
 
@@ -650,7 +668,6 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             filters.leadingAnchor.constraint(equalTo: closeButton.trailingAnchor, constant: 14),
             filters.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
             mini.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -18),
-            mini.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor),
             mini.widthAnchor.constraint(equalToConstant: 320),
             mini.heightAnchor.constraint(equalToConstant: 56),
             scrubber.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 70),
@@ -658,11 +675,27 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
             scrubber.bottomAnchor.constraint(equalTo: g.bottomAnchor, constant: -16),
             scrubber.heightAnchor.constraint(equalToConstant: 52)
         ])
+        miniTopRow = mini.centerYAnchor.constraint(equalTo: closeButton.centerYAnchor)
+        miniSecondRow = mini.topAnchor.constraint(equalTo: closeButton.bottomAnchor, constant: 12)
+        miniTopRow?.isActive = true
         closeButton.setImage(Icons.image { p in
             p.move(to: CGPoint(x: 6, y: 6)); p.addLine(to: CGPoint(x: 18, y: 18))
             p.move(to: CGPoint(x: 18, y: 6)); p.addLine(to: CGPoint(x: 6, y: 18))
         }, for: .normal)
         refreshScrubber()
+    }
+
+    /// En vertical no caben filtros y mini reproductor en la misma línea: el mini baja a una segunda línea.
+    private func placeMini() {
+        let room = view.bounds.width - view.safeAreaInsets.right - 18 - 320
+        let filtersEnd = view.safeAreaInsets.left + 8 + 44 + 14 + filters.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
+        let second = filtersEnd + 16 > room
+        if miniSecondRow?.isActive != second {
+            miniTopRow?.isActive = !second
+            miniSecondRow?.isActive = second
+        }
+        let top: CGFloat = second && !mini.isHidden ? 80 + 68 : 80
+        if collectionTop?.constant != top { collectionTop?.constant = top }
     }
 
     private func setKind(_ k: Kind) {
@@ -737,7 +770,9 @@ final class CoverFlowViewController: UIViewController, UICollectionViewDataSourc
     private func panelFrame() -> CGRect {
         let cf = collection.frame
         if pro {
-            let w = min(640, view.bounds.width * 0.7), h = min(max(cf.height + 30, 400), view.bounds.height - 120, 470)
+            let portrait = view.bounds.height > view.bounds.width
+            let w = min(640, view.bounds.width * (portrait ? 0.88 : 0.7))
+            let h = min(max(cf.height * (portrait ? 0.8 : 1) + 30, 400), view.bounds.height - 140, portrait ? 600 : 470)
             return CGRect(x: view.bounds.midX - w / 2, y: cf.midY - h / 2, width: w, height: h)
         }
         let h = min(cf.height + 20, view.bounds.height - 24)
@@ -966,15 +1001,17 @@ final class AlbumBookPanel: GlassView, UITableViewDataSource, UITableViewDelegat
         super.layoutSubviews()
         let b = contentView.bounds
         let lw: CGFloat = min(240, b.width * 0.4)
-        let side = min(lw - 40, b.height * 0.42)
+        // Botones abajo; la portada usa lo que sobre (y deja la esquina libre para el botón de voltear).
+        edit.frame = CGRect(x: 20, y: b.height - 40, width: lw - 40, height: 28)
+        let buttonsTop = (edit.isHidden ? b.height - 56 : b.height - 40 - 44) - 44
+        let side = max(min(lw - 76, b.height * 0.42, buttonsTop - 20 - 12 - 110), 60)
         art.frame = CGRect(x: 20, y: 20, width: side, height: side)
-        flip.frame = CGRect(x: lw - 44, y: 12, width: 36, height: 36)
+        flip.frame = CGRect(x: lw - 44, y: 14, width: 36, height: 36)
         var y = art.frame.maxY + 10
         for (l, h) in [(title, CGFloat(46)), (artist, CGFloat(18)), (info, CGFloat(30))] {
             let fit = l.sizeThatFits(CGSize(width: lw - 40, height: h)).height
             l.frame = CGRect(x: 20, y: y, width: lw - 40, height: min(fit, h)); y = l.frame.maxY + 3
         }
-        edit.frame = CGRect(x: 20, y: b.height - 40, width: lw - 40, height: 28)
         shuffle.frame = CGRect(x: 20, y: edit.isHidden ? b.height - 56 : edit.frame.minY - 44, width: lw - 40, height: 36)
         play.frame = CGRect(x: 20, y: shuffle.frame.minY - 44, width: lw - 40, height: 36)
         divider.frame = CGRect(x: lw, y: 0, width: 1 / UIScreen.main.scale, height: b.height)

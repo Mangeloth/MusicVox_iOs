@@ -11,6 +11,12 @@ Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
 
 ## Versiones
 
+### 1.4.1 — iPad más prolijo
+- Carrusel en vertical: ya no aparecen dos filas; siempre una sola, centrada, con el nombre correcto debajo. Portadas más grandes en vertical.
+- Carrusel: si los filtros y el mini reproductor no caben en la misma línea, el mini baja a una segunda línea en lugar de taparlos.
+- Álbum abierto en el carrusel: el botón de voltear ya no queda encima de la portada; la portada se ajusta para no chocar con los botones. En vertical el panel es más ancho y alto.
+- Reproduciendo en iPad: AirPlay y ⋯ pasan arriba a la derecha; las pestañas se reparten el ancho («Cola» si hay poco espacio).
+
 ### 1.4.0 — Música en la nube
 - Ajustes › «Música en la nube»: conecta Dropbox, Google Drive, OneDrive o WebDAV (Nextcloud, ownCloud, discos en red).
 - Eliges una carpeta; sus canciones (y subcarpetas) aparecen en la biblioteca con una nube ☁. Los datos se leen bajando solo el inicio de cada archivo; si no traen etiquetas se sacan de las carpetas (Artista/Álbum/01 - Canción).

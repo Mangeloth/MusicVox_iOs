@@ -258,6 +258,7 @@ final class NowPlayingPanel: GlassView, UITableViewDataSource, UITableViewDelega
         let t = p.current
         for v in [art, title, subtitle, slider, elapsed, remaining, playButton, prevButton, nextButton, shuffleButton, repeatButton, upNext, table] as [UIView] { v.isHidden = t == nil }
         empty.isHidden = t != nil
+        openButton?.isHidden = t == nil; hideButton.isHidden = false
         empty.textColor = theme.fg2
         title.textColor = theme.fg; subtitle.textColor = theme.fg2; upNext.textColor = theme.fg3
         elapsed.textColor = theme.fg3; remaining.textColor = theme.fg3
@@ -611,14 +612,17 @@ final class IPadNowPlayingViewController: UIViewController {
         left.frame = CGRect(x: leftX, y: top + max((bottom - top - h) / 2, 0), width: leftW, height: h)
         // Columna derecha
         let rx = left.frame.maxX + (landscape ? 52 : 28), rw = b.width - s.right - 28 - rx
+        // AirPlay y ⋯ van en la barra de arriba, a la altura del botón de cerrar: así nunca tapan las pestañas.
+        moreButton.frame = CGRect(x: b.width - s.right - 28 - 44, y: closeButton.frame.midY - 17, width: 44, height: 34)
+        routeHolder.frame = CGRect(x: moreButton.frame.minX - 58, y: moreButton.frame.minY, width: 50, height: 34)
+        tabs[1].setTitle(rw < 400 ? "Cola" : "A continuación", for: .normal)
+        let natural = tabs.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width } + CGFloat(tabs.count - 1) * 8
         var x = rx
         for t in tabs {
-            let w = t.intrinsicContentSize.width
+            let w = natural > rw ? (rw - CGFloat(tabs.count - 1) * 8) / CGFloat(tabs.count) : t.intrinsicContentSize.width
             t.frame = CGRect(x: x, y: top - 6, width: w, height: 34)
             x += w + 8
         }
-        moreButton.frame = CGRect(x: rx + rw - 44, y: top - 6, width: 44, height: 34)
-        routeHolder.frame = CGRect(x: moreButton.frame.minX - 58, y: top - 6, width: 50, height: 34)
         let eqH: CGFloat = 132
         eqCard.isHidden = currentTab == .eq
         let cardBottom = currentTab == .eq ? bottom : bottom - eqH - 14
