@@ -1,0 +1,25 @@
+# MusicVox para iOS (iOS 12 o superior)
+
+Reproductor de música de uso personal que junta en una sola biblioteca la música sincronizada desde iTunes o Finder y los archivos que pasas a la app. App nativa (Swift + UIKit), un solo proyecto para iPhone y iPad.
+
+Equipos de prueba: iPhone 14 Plus, iPhone 6 (iOS 12) y iPad mini 2 (iOS 12).
+
+## Compilar
+1. Actions → «MusicVox iOS» → Run workflow (también corre solo con cada push a `main`).
+2. Descarga el artefacto `MusicVox-ipa`, saca el `.ipa` y fírmalo con Sideloadly.
+3. Si falla el compilado, el mismo artefacto trae `build.log`.
+
+## Versiones
+### 0.1.0 · Primera compilación
+- Fondo animado STG a pantalla completa (incluida la zona del notch) con las 7 paletas y las 8 animaciones de la tira LED.
+- Superficies de cristal, tema oscuro y claro.
+- Ajustes › Apariencia: fondo animado encendido/apagado, reactivo a la música (vista previa a 120 BPM), intensidad, paleta, animación y modo ligero.
+- Modo ligero automático en equipos de 1 GB de RAM (iPhone 6, iPad mini 2): menos cuadros por segundo y cristal sin desenfoque.
+- Inicio muestra el modelo, la versión de iOS y la RAM del equipo, para confirmar que abre bien en cada uno.
+
+## Plan
+1. **0.1** Base visual (esta versión).
+2. **0.2** Biblioteca unificada: iTunes/Finder + archivos locales (Finder y app Archivos).
+3. **0.3** Reproductor: cola, sin pausas, crossfade, ecualizador de 10 bandas, velocidad y tono, volumen nivelado, pantalla de bloqueo y AirPlay.
+4. **0.4** Letras sincronizadas y gestor de metadatos y carátulas (por álbum, por lotes y capa solo-app para lo de iTunes).
+5. **0.5** Carrusel de portadas, playlists inteligentes, carpetas, estadísticas y fondo reactivo real.
