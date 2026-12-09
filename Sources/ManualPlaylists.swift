@@ -110,13 +110,26 @@ enum PlaylistCover {
         if p.hasCover, let img = UIImage(contentsOfFile: PlaylistStore.coverURL(p.id).path) {
             cache.setObject(img, forKey: key); completion(img); return
         }
+        mosaic(key: key, name: p.name, tracks: p.tracks, size: size, completion: completion)
+    }
+
+    /// Lista inteligente: mosaico con los álbumes que más suenan entre sus canciones (orden fijo,
+    /// aunque la lista se reproduzca al azar, para que la portada no cambie cada vez).
+    static func load(_ p: SmartPlaylist, size: CGFloat, completion: @escaping (UIImage) -> Void) {
+        let picks = p.coverTracks(from: LibraryStore.shared.tracks)
+        let key = "s:\(p.id)#\(Int(size))#\(picks.prefix(40).map { $0.id }.joined())" as NSString
+        if let img = cache.object(forKey: key) { completion(img); return }
+        mosaic(key: key, name: p.name, tracks: picks, size: size, completion: completion)
+    }
+
+    private static func mosaic(key: NSString, name: String, tracks: [Track], size: CGFloat, completion: @escaping (UIImage) -> Void) {
         // Un track por álbum, hasta 4.
         var seen = Set<String>(), picks: [Track] = []
-        for t in p.tracks where picks.count < 4 {
+        for t in tracks where picks.count < 4 {
             let k = t.album.lowercased() + "|" + t.artist.lowercased()
             if !seen.contains(k) { seen.insert(k); picks.append(t) }
         }
-        guard !picks.isEmpty else { completion(MixArt.image(p.name, size: size)); return }
+        guard !picks.isEmpty else { completion(MixArt.image(name, size: size)); return }
         let tile = picks.count >= 4 ? size / 2 : size
         var images = [UIImage?](repeating: nil, count: picks.count)
         let group = DispatchGroup()

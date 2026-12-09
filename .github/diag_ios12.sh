@@ -12,14 +12,14 @@ for L in "$APP"/Frameworks/libswift*.dylib; do
   N=$(basename "$L")
   nm -gU "$L" 2>/dev/null | awk '{print $3}' | sort -u > /tmp/exp.txt
   # Símbolos que la app importa (sin "weak") desde esa biblioteca.
-  dyld_info -imports "$BIN" 2>/dev/null | grep -F "($N)" | grep -v "weak" | awk '{print $NF}' | sed 's/^_*/_/' > /tmp/imp_raw.txt
-  [ -s /tmp/imp_raw.txt ] || xcrun dyldinfo -bind -lazy_bind "$BIN" 2>/dev/null | grep "${N%.dylib}" | awk '{print $NF}' > /tmp/imp_raw.txt
+  dyld_info -imports "$BIN" 2>/dev/null | grep -F "(from ${N%.dylib})" | grep -v "weak" | awk '{print $1}' > /tmp/imp_raw.txt
   sort -u /tmp/imp_raw.txt > /tmp/imp.txt
   MISS=$(comm -23 /tmp/imp.txt /tmp/exp.txt | head -25)
   C=$(comm -23 /tmp/imp.txt /tmp/exp.txt | wc -l | tr -d ' ')
   echo "$N: importa $(wc -l < /tmp/imp.txt | tr -d ' '), faltan en iOS 12: $C" >> $OUT
   [ -n "$MISS" ] && echo "$MISS" | sed 's/^/    /' >> $OUT
 done
-echo "Muestra dyld_info:" >> $OUT; dyld_info -imports "$BIN" 2>/dev/null | head -8 >> $OUT
+echo "Clases de Apple pedidas sin «weak»:" >> $OUT
+dyld_info -imports "$BIN" 2>/dev/null | grep "OBJC_CLASS" | grep -v weak | awk '{print "  "$1" "$3}' | sed 's/_OBJC_CLASS_\$_//' | sort -u >> $OUT
 MSG=$(head -150 $OUT | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
 echo "::notice title=Diagnóstico iOS 12::$MSG"

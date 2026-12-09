@@ -488,6 +488,8 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
     var editTitle = "Editar"
     /// Si existe, aparece también como botón visible bajo «Reproducir».
     var headerEdit: String?
+    /// Portada propia para el encabezado (listas); si no hay, se usa la carátula de la primera canción.
+    var coverLoader: ((CGFloat, @escaping (UIImage) -> Void) -> Void)?
 
     /// Pantalla de un álbum, con acceso a sus datos y carátula.
     static func album(_ a: Album) -> TrackListViewController {
@@ -527,7 +529,11 @@ final class TrackListViewController: ListScreen, UITableViewDataSource, UITableV
         let origin = cloud == tracks.count ? "Nube" : cloud > 0 ? "Con canciones en la nube" : synced == tracks.count ? "iTunes" : (synced == 0 ? "Archivos" : "iTunes y archivos")
         infoLabel.text = "\(tracks.count) canciones · \(Int(total / 60)) min · \(origin)"
         infoLabel.font = Fonts.body(12); infoLabel.textAlignment = .center
-        art.load(tracks.first, size: 220, fallback: heading)
+        if let loader = coverLoader {
+            loader(440) { [weak self] img in self?.art.image = img }
+        } else {
+            art.load(tracks.first, size: 220, fallback: heading)
+        }
         playButton.isOn = true
         playButton.addAction { [weak self] in guard let s = self else { return }; PlayerEngine.shared.play(s.tracks) }
         shuffleButton.addAction { [weak self] in

@@ -110,6 +110,18 @@ struct SmartPlaylist: Codable {
         }
         return limit > 0 ? Array(list.prefix(limit)) : list
     }
+
+    /// Canciones para armar la portada: las que cumplen las reglas, de las más escuchadas a las
+    /// más nuevas (sin azar, para que la portada sea siempre la misma).
+    func coverTracks(from all: [Track]) -> [Track] {
+        let s = PlayStats.shared
+        var list = rules.isEmpty ? all : all.filter { t in matchAll ? rules.allSatisfy { $0.matches(t) } : rules.contains { $0.matches(t) } }
+        list.sort { a, b in
+            let pa = s.plays(a.id), pb = s.plays(b.id)
+            return pa != pb ? pa > pb : a.dateAdded > b.dateAdded
+        }
+        return Array(list.prefix(200))
+    }
 }
 
 final class PlaylistStore {
@@ -280,7 +292,12 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
             let list = p.tracks(from: all)
             cell.title.text = p.name
             cell.subtitle.text = "Inteligente · \(list.count) canciones"
-            cell.art.image = MixArt.image(p.name, size: 44)
+            cell.art.image = nil
+            let pid = p.id
+            cell.tag = pid.hashValue
+            PlaylistCover.load(p, size: 88) { [weak cell] img in
+                if cell?.tag == pid.hashValue { cell?.art.image = img }
+            }
         } else {
             let p = itunes[indexPath.row]
             cell.title.text = p.name ?? "Lista"
@@ -304,6 +321,7 @@ final class PlaylistsViewController: ListScreen, UITableViewDataSource, UITableV
             let p = PlaylistStore.shared.smart[indexPath.row]
             vc = TrackListViewController(title: p.name, subtitle: "Lista inteligente", tracks: p.tracks(from: LibraryStore.shared.tracks), numbered: false)
             vc.onEdit = { [weak self] in self?.edit(p) }
+            vc.coverLoader = { size, done in PlaylistCover.load(p, size: size, completion: done) }
         } else {
             let p = itunes[indexPath.row]
             vc = TrackListViewController(title: p.name ?? "Lista", subtitle: "Lista de iTunes", tracks: LibraryStore.shared.tracks(for: p.items), numbered: false)
