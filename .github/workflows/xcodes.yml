@@ -16,6 +16,16 @@ jobs:
           X=$(ls -d /Applications/Xcode_16.4.app /Applications/Xcode_15.4.app 2>/dev/null | head -1)
           echo "::notice title=Xcodes en ${{ matrix.os }}::$(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ') · uso $X"
           sudo xcode-select -s "$X/Contents/Developer"
+      - name: Pistas del SDK sobre clases movidas
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          for F in CoreFoundation Foundation; do
+            T="$SDK/System/Library/Frameworks/$F.framework/$F.tbd"
+            echo "== $F"; grep -o '\$ld\$previous[^,]*\(NSTimer\|NSCache\|NSNull\|NSRunLoop\|NSUserDefaults\|NSLayoutConstraint\)[^,]*' "$T" | head
+            grep -c 'NSTimer' "$T"
+          done > pistas.txt 2>&1
+          grep -rl "NSLayoutConstraint" $SDK/System/Library/Frameworks/*/*.tbd | head >> pistas.txt
+          M=$(sed 's/%/%25/g' pistas.txt | awk '{printf "%s%%0A", $0}'); echo "::notice title=Pistas SDK::$M"
       - run: brew install xcodegen && xcodegen generate
       - run: |
           set -o pipefail
