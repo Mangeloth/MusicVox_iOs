@@ -20,6 +20,10 @@ for L in "$APP"/Frameworks/libswift*.dylib; do
   [ -n "$MISS" ] && echo "$MISS" | sed 's/^/    /' >> $OUT
 done
 echo "Clases de Apple pedidas sin «weak»:" >> $OUT
-dyld_info -imports "$BIN" 2>/dev/null | grep "OBJC_CLASS" | grep -v weak | awk '{print "  "$1" "$3}' | sed 's/_OBJC_CLASS_\$_//' | sort -u >> $OUT
+# En iOS 12 estas clases viven en Foundation o UIKit; si quedan ligadas a otra biblioteca, la app no abre.
+dyld_info -imports "$BIN" 2>/dev/null | grep "OBJC_CLASS" | grep -v weak | awk '{print $1" "$3}' | sed 's/_OBJC_CLASS_\$_//; s/)//' | sort -u > /tmp/cls.txt
+BADC=$(awk '($2=="CoreFoundation" && $1!="NSObject") || ($1 ~ /^NSLayout/ && $2!="UIKit") {print}' /tmp/cls.txt | grep -vE "^__NS|^NSObject")
+if [ -n "$BADC" ]; then echo "FALLA · clases ligadas a una biblioteca equivocada para iOS 12:" >> $OUT; echo "$BADC" | sed 's/^/    /' >> $OUT; else echo "OK · clases ligadas donde iOS 12 las tiene" >> $OUT; fi
+echo "Xcode: $(xcodebuild -version | head -1)" >> $OUT
 MSG=$(head -150 $OUT | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
-echo "::notice title=Diagnóstico iOS 12::$MSG"
+if grep -q FALLA $OUT; then echo "::error title=Diagnóstico iOS 12::$MSG"; else echo "::notice title=Diagnóstico iOS 12::$MSG"; fi
